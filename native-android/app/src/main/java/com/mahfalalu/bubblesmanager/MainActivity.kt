@@ -155,6 +155,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
         while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
     }
     val totalGood = productions.sumOf { (it.bottles - it.damaged).coerceAtLeast(0) }
+    val insights = remember(productions, materials) { calculateProductionInsights(productions, materials) }
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
@@ -192,6 +193,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 }
                             }
                         }
+                        item { Text("Production insights", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                        item { MetricCard("Good bottles today", insights.goodBottlesToday.toString()) }
+                        item { MetricCard("Damage rate", "%.1f%%".format(insights.damageRatePercent)) }
+                        item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
+                        item { MetricCard("Good bottles this week", insights.goodBottlesThisWeek.toString()) }
                         item { Text("Your workday", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
                         item {
                             Card(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(22.dp)) {
@@ -313,6 +319,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { MetricCard("Good bottles",totalGood.toString()) }
                         item { MetricCard("Damaged bottles",productions.sumOf{it.damaged}.toString()) }
                         item { MetricCard("Tracked production time",formatDuration(productions.sumOf{it.durationMinutes}*60)) }
+                        item { MetricCard("Damage rate", "%.1f%%".format(insights.damageRatePercent)) }
+                        item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
+                        item { MetricCard("Good bottles this week", insights.goodBottlesThisWeek.toString()) }
+                        item { MetricCard("Good bottles this month", insights.goodBottlesThisMonth.toString()) }
                         item { MetricCard("Income", "%.2f".format(finance.filter{it.kind=="Income"}.sumOf{it.amount})) }
                         item { MetricCard("Expenses", "%.2f".format(finance.filter{it.kind=="Expense"}.sumOf{it.amount})) }
                         item { MetricCard("Caps balance",materials.firstOrNull{it.name.equals("Caps",true)}?.let{(it.opening+it.received-it.used).toString()} ?: "Not set") }
