@@ -358,6 +358,9 @@ object AdvancedTools {
                 BubblesDb.get(context).openHelper.writableDatabase
             } catch (failure: Throwable) {
                 liveDb.delete()
+                // Never let a failed restore's WAL/SHM files replay into the recovered database.
+                java.io.File(liveDb.absolutePath + "-wal").delete()
+                java.io.File(liveDb.absolutePath + "-shm").delete()
                 if (rollbackDb.exists()) rollbackDb.copyTo(liveDb, overwrite = true)
                 livePrefs.deleteRecursively()
                 if (rollbackPrefs.exists()) rollbackPrefs.copyRecursively(livePrefs, overwrite = true)
