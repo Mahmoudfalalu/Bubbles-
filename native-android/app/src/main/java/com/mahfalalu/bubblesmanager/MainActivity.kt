@@ -751,7 +751,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { Divider(); Text("Material movement history",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
                         items(materialMovements) { movement ->
                             Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                Text(movement.materialName+" • "+(if(movement.quantityDelta>0) "+" else "")+movement.quantityDelta, fontWeight=FontWeight.Bold, color=if(movement.quantityDelta>=0) Teal else Color(0xFFB45353))
+                                Text(movement.materialName+" • "+(if(movement.quantityDelta>0) "+" else "")+movement.quantityDelta+" "+(materials.firstOrNull { it.name == movement.materialName }?.unit ?: ""), fontWeight=FontWeight.Bold, color=if(movement.quantityDelta>=0) Teal else Color(0xFFB45353))
                                 Text(movement.movementType+" • "+dateFmt.format(Date(movement.createdAt)), color=Color.Gray)
                                 if(movement.note.isNotBlank()) Text(movement.note, color=Color.Gray)
                             } }
