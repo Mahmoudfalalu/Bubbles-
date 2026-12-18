@@ -488,7 +488,7 @@ object AdvancedTools {
                     require(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Backup database failed integrity check" }
                 }
                 checkDb.rawQuery("PRAGMA user_version", null).use { cursor ->
-                    require(cursor.moveToFirst() && cursor.getInt(0) in 2..9) { "Unsupported backup database version" }
+                    require(cursor.moveToFirst() && cursor.getInt(0) in 2..10) { "Unsupported backup database version" }
                 }
             } finally { checkDb.close() }
 
