@@ -1194,13 +1194,16 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                                 val contentUri = androidx.core.content.FileProvider.getUriForFile(
                                                     context, context.packageName + ".fileprovider", file
                                                 )
-                                                val send = Intent(Intent.ACTION_SEND)
-                                                    .setType("application/pdf")
-                                                    .putExtra(Intent.EXTRA_SUBJECT, "Bubbles O² Production Report")
-                                                    .putExtra(Intent.EXTRA_TEXT, "Bubbles O² production report • " + label)
-                                                    .putExtra(Intent.EXTRA_STREAM, contentUri)
-                                                    .setClipData(android.content.ClipData.newUri(context.contentResolver, "Production report PDF", contentUri))
-                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                val send = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "application/pdf"
+                                                    putExtra(Intent.EXTRA_SUBJECT, "Bubbles O² Production Report")
+                                                    putExtra(Intent.EXTRA_TEXT, "Bubbles O² production report • " + label)
+                                                    putExtra(Intent.EXTRA_STREAM, contentUri)
+                                                    clipData = android.content.ClipData.newUri(
+                                                        context.contentResolver, "Production report PDF", contentUri
+                                                    )
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
                                                 context.startActivity(Intent.createChooser(send, "Share production PDF"))
                                             }.onFailure {
                                                 android.widget.Toast.makeText(context, "Unable to create PDF: " + it.message,
