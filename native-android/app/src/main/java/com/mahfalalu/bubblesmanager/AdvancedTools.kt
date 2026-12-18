@@ -245,7 +245,15 @@ object AdvancedTools {
      */
     suspend fun exportFullBackup(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         val db = BubblesDb.get(context)
-        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { }
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
+            require(cursor.moveToFirst()) { "Unable to checkpoint the production database" }
+            val busy = cursor.getInt(0)
+            val framesInWal = cursor.getInt(1)
+            val framesCheckpointed = cursor.getInt(2)
+            require(busy == 0 && framesInWal == framesCheckpointed) {
+                "Database is busy. Wait for current updates to finish, then retry the backup."
+            }
+        }
         val databaseFile = context.getDatabasePath("bubbles_business.db")
         require(databaseFile.exists()) { "No local database exists yet" }
         context.contentResolver.openOutputStream(uri)?.use { raw ->
