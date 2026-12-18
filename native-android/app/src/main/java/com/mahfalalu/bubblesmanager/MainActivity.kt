@@ -14,6 +14,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -1610,7 +1612,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                     AnimatedVisibility(visible = showReportStartPicker || showReportEndPicker) {
                                         Text("📅 Select a date, then confirm below.", color=Teal, style=MaterialTheme.typography.bodySmall)
                                     }
-                                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp), modifier=Modifier.fillMaxWidth()) {
+                                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp), modifier=Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                                         listOf("Today", "Yesterday", "7 days", "Monthly", "All records").forEach { preset ->
                                             FilterChip(selected = when(preset) {
                                                 "Today" -> !reportAllDates && reportStartDate==reportToday && reportEndDate==reportToday
