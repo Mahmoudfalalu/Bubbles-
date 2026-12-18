@@ -87,7 +87,14 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Insert suspend fun addEvent(row: BusinessEvent)
     @Query("DELETE FROM production WHERE id = :id") suspend fun deleteProduction(id: Long)
     @Query("UPDATE production SET bottles=:bottles, damaged=:damaged, size=:size, note=:note WHERE id=:id AND deletedAt IS NULL") suspend fun updateProduction(id:Long,bottles:Int,damaged:Int,size:String,note:String)
+    @Query("SELECT COALESCE(SUM(quantity), 0) FROM inventory WHERE bottleSize = :size")
+    suspend fun finishedStockBalance(size: String): Int
     @Transaction suspend fun updateProductionWithStock(id:Long,bottles:Int,damaged:Int,size:String,note:String,adjustments:List<InventoryEntry>) {
+        val deltas = adjustments.groupBy { it.bottleSize }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        for ((affectedSize, delta) in deltas) {
+            val balance = finishedStockBalance(affectedSize)
+            check(balance + delta >= 0) { "Correction would make $affectedSize finished stock negative (available: $balance)." }
+        }
         updateProduction(id,bottles,damaged,size,note)
         adjustments.forEach { addInventory(it) }
     }
@@ -332,7 +339,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 onDismissRequest = { editingProduction = null },
                 title = { Text("Edit production record") },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Correct the recorded output. Finished-stock balances will be adjusted automatically. Material usage history remains as originally recorded; review it separately if the correction changes material consumption.", style=MaterialTheme.typography.bodySmall, color=Color.Gray)
+                    Text("Finished-stock balances are corrected automatically. If this record has linked material consumption, bottle size and quantity are locked to protect the material ledger; you can still edit its note.", style=MaterialTheme.typography.bodySmall, color=Color.Gray)
                     OutlinedTextField(editBottleSize,{editBottleSize=it},label={Text("Bottle size")},singleLine=true)
                     OutlinedTextField(editBottleTotal,{editBottleTotal=it.filter(Char::isDigit)},label={Text("Total bottles")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
                     OutlinedTextField(editDamagedTotal,{editDamagedTotal=it.filter(Char::isDigit)},label={Text("Damaged bottles")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
@@ -344,21 +351,32 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         android.widget.Toast.makeText(context,"Enter valid production quantities and bottle size",android.widget.Toast.LENGTH_LONG).show()
                     } else {
                         val oldGood=(record.bottles-record.damaged).coerceAtLeast(0); val newGood=total-damagedCount
-                        val adjustments=mutableListOf<InventoryEntry>()
-                        if(record.size==editBottleSize.trim()) {
-                            val delta=newGood-oldGood
-                            if(delta!=0) adjustments.add(InventoryEntry(bottleSize=record.size,quantity=delta,kind="Production correction",memo="Correction for production record #${record.id}",createdAt=System.currentTimeMillis()))
-                        } else {
-                            if(oldGood>0) adjustments.add(InventoryEntry(bottleSize=record.size,quantity=-oldGood,kind="Production correction",memo="Reverse previous output for record #${record.id}",createdAt=System.currentTimeMillis()))
-                            if(newGood>0) adjustments.add(InventoryEntry(bottleSize=editBottleSize.trim(),quantity=newGood,kind="Production correction",memo="Corrected output for record #${record.id}",createdAt=System.currentTimeMillis()))
+                        val sizeChanged = record.size != editBottleSize.trim()
+                        val outputChanged = sizeChanged || newGood != oldGood
+                        scope.launch {
+                            runCatching {
+                                val linkedUsage = dao.materialMovementsForProduction(record.id)
+                                if (outputChanged && linkedUsage.isNotEmpty()) {
+                                    error("This production record has linked material consumption. To protect the material ledger, only its note can be edited.")
+                                }
+                                val adjustments=mutableListOf<InventoryEntry>()
+                                if(sizeChanged) {
+                                    if(oldGood>0) adjustments.add(InventoryEntry(bottleSize=record.size,quantity=-oldGood,kind="Production correction",memo="Reverse previous output for record #${record.id}",createdAt=System.currentTimeMillis()))
+                                    if(newGood>0) adjustments.add(InventoryEntry(bottleSize=editBottleSize.trim(),quantity=newGood,kind="Production correction",memo="Corrected output for record #${record.id}",createdAt=System.currentTimeMillis()))
+                                } else {
+                                    val delta=newGood-oldGood
+                                    if(delta!=0) adjustments.add(InventoryEntry(bottleSize=record.size,quantity=delta,kind="Production correction",memo="Correction for production record #${record.id}",createdAt=System.currentTimeMillis()))
+                                }
+                                dao.updateProductionWithStock(record.id,total,damagedCount,editBottleSize.trim(),editProductionNote,adjustments)
+                            }.onSuccess {
+                                editingProduction=null
+                                android.widget.Toast.makeText(context,"Production record updated",android.widget.Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                android.widget.Toast.makeText(context,it.message ?: "Unable to update production record",android.widget.Toast.LENGTH_LONG).show()
+                            }
                         }
-                        val stockAfterOld=inventory.filter{it.bottleSize==record.size}.sumOf{it.quantity}
-                        val stockAfterNew=inventory.filter{it.bottleSize==editBottleSize.trim()}.sumOf{it.quantity}
-                        val validStock=if(record.size==editBottleSize.trim()) stockAfterOld+(newGood-oldGood)>=0 else stockAfterOld-oldGood>=0
-                        if(!validStock) android.widget.Toast.makeText(context,"Correction would make finished stock negative (current: ${if(record.size==editBottleSize.trim()) stockAfterOld else stockAfterOld} bottles)",android.widget.Toast.LENGTH_LONG).show()
-                        else scope.launch { dao.updateProductionWithStock(record.id,total,damagedCount,editBottleSize.trim(),editProductionNote,adjustments); editingProduction=null; android.widget.Toast.makeText(context,"Production record updated",android.widget.Toast.LENGTH_SHORT).show() }
                     }
-                },enabled=editBottleSize.isNotBlank() && (editBottleTotal.toIntOrNull() ?: 0)>0 && (editDamagedTotal.toIntOrNull() ?: -1)>=0 && (editDamagedTotal.toIntOrNull() ?: Int.MAX_VALUE)<=(editBottleTotal.toIntOrNull() ?: 0)) { Text("Save changes") } },
+                },enabled=editBottleSize.isNotBlank() && (editBottleTotal.toIntOrNull() ?: 0)>0 && (editDamagedTotal.toIntOrNull() ?: -1)>=0 && (editDamagedTotal.toIntOrNull() ?: Int.MAX_VALUE)<=(editBottleTotal.toIntOrNull() ?: 0)) { Text("Save changes") } }
                 dismissButton={ TextButton(onClick={editingProduction=null}) { Text("Cancel") } }
             )
         }
