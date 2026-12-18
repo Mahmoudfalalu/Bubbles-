@@ -256,27 +256,34 @@ object AdvancedTools {
         }
         val databaseFile = context.getDatabasePath("bubbles_business.db")
         require(databaseFile.exists()) { "No local database exists yet" }
+        val payload = mutableListOf<Pair<String, java.io.File>>()
+        payload += "database/bubbles_business.db" to databaseFile
+        val prefsDir = java.io.File(context.applicationInfo.dataDir, "shared_prefs")
+        prefsDir.listFiles()?.filter { it.isFile && it.extension == "xml" }?.forEach {
+            payload += ("shared_prefs/" + it.name) to it
+        }
+        val notesDir = java.io.File(context.filesDir, "notes")
+        if (notesDir.exists()) notesDir.walkTopDown().filter { it.isFile }.forEach {
+            payload += ("files/notes/" + it.relativeTo(notesDir).invariantSeparatorsPath) to it
+        }
+        val manifest = payload.sortedBy { it.first }.joinToString("\n", postfix = "\n") { (name, file) ->
+            sha256File(file) + "  " + name
+        }
         context.contentResolver.openOutputStream(uri)?.use { raw ->
             ZipOutputStream(raw).use { zip ->
-                fun addFile(file: java.io.File, entryName: String) {
-                    if (!file.isFile) return
-                    zip.putNextEntry(ZipEntry(entryName))
+                payload.forEach { (name, file) ->
+                    zip.putNextEntry(ZipEntry(name))
                     file.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
-                addFile(databaseFile, "database/bubbles_business.db")
-                val prefsDir = java.io.File(context.applicationInfo.dataDir, "shared_prefs")
-                prefsDir.listFiles()?.filter { it.isFile && it.extension == "xml" }?.forEach {
-                    addFile(it, "shared_prefs/" + it.name)
-                }
-                val notesDir = java.io.File(context.filesDir, "notes")
-                notesDir.walkTopDown().filter { it.isFile }.forEach {
-                    addFile(it, "files/notes/" + it.relativeTo(notesDir).invariantSeparatorsPath)
-                }
+                zip.putNextEntry(ZipEntry("BACKUP_MANIFEST.sha256"))
+                zip.write(manifest.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
                 zip.putNextEntry(ZipEntry("BACKUP_INFO.txt"))
                 zip.write(("Bubbles O² Production Manager backup\nCreated: " +
                     java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
                     "\nIncludes: Room database, app shared preferences, and note photo attachments.\n" +
+                    "Payload files are protected by SHA-256 checksums.\n" +
                     "This archive is not encrypted. Keep it in a private, trusted location.\n").toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
@@ -295,6 +302,7 @@ object AdvancedTools {
         staged.mkdirs(); rollback.mkdirs()
         var totalBytes = 0L
         var entries = 0
+        val seenEntries = mutableSetOf<String>()
         try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 java.util.zip.ZipInputStream(input).use { zip ->
@@ -304,7 +312,8 @@ object AdvancedTools {
                         require(entries <= 500) { "Backup contains too many files" }
                         val name = entry.name.replace('\\', '/')
                         require(!name.startsWith("/") && !name.split('/').any { it == ".." || it.isBlank() }) { "Unsafe backup path" }
-                        val allowed = name == "BACKUP_INFO.txt" ||
+                        require(seenEntries.add(name)) { "Backup contains a duplicate file entry: $name" }
+                        val allowed = name == "BACKUP_INFO.txt" || name == "BACKUP_MANIFEST.sha256" ||
                             name == "database/bubbles_business.db" ||
                             (name.startsWith("shared_prefs/") && name.endsWith(".xml") && name.count { it == '/' } == 1) ||
                             name.startsWith("files/notes/")
@@ -327,6 +336,23 @@ object AdvancedTools {
                     }
                 }
             } ?: error("Unable to read selected backup")
+            val manifestFile = java.io.File(staged, "BACKUP_MANIFEST.sha256")
+            if (manifestFile.isFile) {
+                val expected = linkedMapOf<String, String>()
+                manifestFile.readLines(Charsets.UTF_8).filter { it.isNotBlank() }.forEach { line ->
+                    val split = line.split(Regex("\\s{2,}"), limit = 2)
+                    require(split.size == 2 && split[0].matches(Regex("[a-fA-F0-9]{64}"))) { "Backup checksum manifest is malformed" }
+                    val name = split[1]
+                    require(!name.startsWith("/") && !name.split('/').any { it == ".." || it.isBlank() }) { "Unsafe checksum path" }
+                    require(expected.put(name, split[0].lowercase()) == null) { "Duplicate checksum entry" }
+                }
+                val actualFiles = staged.walkTopDown().filter { it.isFile && it != manifestFile && it.name != "BACKUP_INFO.txt" }
+                    .map { it.relativeTo(staged).invariantSeparatorsPath }.toSet()
+                require(actualFiles == expected.keys) { "Backup contents do not match the checksum manifest" }
+                expected.forEach { (name, digest) ->
+                    require(sha256File(java.io.File(staged, name)) == digest) { "Backup file failed checksum verification: $name" }
+                }
+            }
             val info = java.io.File(staged, "BACKUP_INFO.txt")
             val dbFile = java.io.File(staged, "database/bubbles_business.db")
             require(info.isFile && dbFile.isFile) { "This is not a valid Bubbles O² full backup" }
@@ -380,6 +406,19 @@ object AdvancedTools {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    private fun sha256File(file: java.io.File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** Copies the local Room database to a user-selected destination. Keep the app open only after copy completes. */
