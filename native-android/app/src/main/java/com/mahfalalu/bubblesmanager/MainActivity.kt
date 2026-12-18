@@ -127,6 +127,14 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val events by dao.events().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf("Home") }
     var showMoreMenu by remember { mutableStateOf(false) }
+    val configPrefs = remember { context.getSharedPreferences("bubbles_production_config", android.content.Context.MODE_PRIVATE) }
+    var bottleSizes by remember { mutableStateOf(configPrefs.getString("bottle_sizes", "35cl,50cl,75cl,1L").orEmpty().split(",").filter { it.isNotBlank() }) }
+    var packOptions by remember { mutableStateOf(configPrefs.getString("pack_options", "12,24").orEmpty().split(",").mapNotNull { it.toIntOrNull() }.filter { it > 0 }) }
+    var dailyTarget by remember { mutableStateOf(configPrefs.getInt("daily_target", 0).toString()) }
+    var newBottleSize by remember { mutableStateOf("") }
+    var newPackSize by remember { mutableStateOf("") }
+    var packCount by remember { mutableStateOf("0") }
+    var selectedPackSize by remember { mutableIntStateOf(12) }
     val materials by dao.materials().collectAsState(initial=emptyList())
     val finance by dao.finance().collectAsState(initial=emptyList())
     val staff by dao.staff().collectAsState(initial=emptyList())
@@ -162,7 +170,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
         while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
     }
     val totalGood = productions.sumOf { (it.bottles - it.damaged).coerceAtLeast(0) }
-    val insights = remember(productions, materials) { calculateProductionInsights(productions, materials) }
+    val insights = remember(productions, materials, dailyTarget) { calculateProductionInsights(productions, materials, dailyTarget.toIntOrNull()) }
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
@@ -225,7 +233,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             listOf(
                                 "To-do" to Icons.Default.CheckCircle,
                                 "Stock" to Icons.Default.Inventory,
-                                "Team" to Icons.Default.Groups
+                                "Team" to Icons.Default.Groups,
+                                "Settings" to Icons.Default.Settings
                             ).forEach { (label, icon) ->
                                 TextButton(
                                     onClick = { tab = label; showMoreMenu = false },
@@ -319,6 +328,78 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { Text("Priority tasks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
                         items(todos.filter { !it.done }.take(4)) { TodoRow(it, { scope.launch { dao.setTodo(it.id, true) } }, { scope.launch { dao.deleteTodo(it.id) } }) }
                     }
+                    "Settings" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { Text("Production setup", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+                        item { Text("Configure bottle sizes and pack quantities. Settings are saved on this device.", color = Color.Gray) }
+                        item { Text("Bottle sizes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        items(bottleSizes) { bottle ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AssistChip(onClick = { size = bottle }, label = { Text(bottle) }, leadingIcon = { Icon(Icons.Default.WaterDrop, null) })
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    if (bottleSizes.size > 1) {
+                                        bottleSizes = bottleSizes.filterNot { it == bottle }
+                                        configPrefs.edit().putString("bottle_sizes", bottleSizes.joinToString(",")).apply()
+                                    }
+                                }) { Text("Remove") }
+                            }
+                        }
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(newBottleSize, { newBottleSize = it }, label = { Text("Add size (e.g. 1.5L)") }, modifier = Modifier.weight(1f), singleLine = true)
+                                Spacer(Modifier.width(8.dp))
+                                FilledIconButton(onClick = {
+                                    val value = newBottleSize.trim()
+                                    if (value.isNotEmpty() && bottleSizes.none { it.equals(value, true) }) {
+                                        bottleSizes = bottleSizes + value
+                                        configPrefs.edit().putString("bottle_sizes", bottleSizes.joinToString(",")).apply()
+                                        newBottleSize = ""
+                                    }
+                                }, enabled = newBottleSize.isNotBlank()) { Icon(Icons.Default.Add, "Add bottle size") }
+                            }
+                        }
+                        item { Divider(); Text("Pack quantities", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        item {
+                            Column {
+                                packOptions.forEach { pack ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FilterChip(selected = selectedPackSize == pack, onClick = { selectedPackSize = pack }, label = { Text("$pack bottles per pack") })
+                                        Spacer(Modifier.weight(1f))
+                                        TextButton(onClick = {
+                                            if (packOptions.size > 1) {
+                                                packOptions = packOptions.filterNot { it == pack }
+                                                configPrefs.edit().putString("pack_options", packOptions.joinToString(",")).apply()
+                                            }
+                                        }) { Text("Remove") }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(newPackSize, { newPackSize = it }, label = { Text("Custom pack quantity") }, modifier = Modifier.weight(1f), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                Spacer(Modifier.width(8.dp))
+                                FilledIconButton(onClick = {
+                                    val value = newPackSize.toIntOrNull()
+                                    if (value != null && value > 0 && value !in packOptions) {
+                                        packOptions = (packOptions + value).sorted()
+                                        configPrefs.edit().putString("pack_options", packOptions.joinToString(",")).apply()
+                                        newPackSize = ""
+                                    }
+                                }, enabled = (newPackSize.toIntOrNull() ?: 0) > 0) { Icon(Icons.Default.Add, "Add pack size") }
+                            }
+                        }
+                        item { Divider(); Text("Daily production target", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        item { NumberField("Good bottles per day (0 = no target)", dailyTarget) { dailyTarget = it.filter(Char::isDigit) } }
+                        item {
+                            Button(onClick = {
+                                val target = dailyTarget.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                                dailyTarget = target.toString()
+                                configPrefs.edit().putInt("daily_target", target).apply()
+                                android.widget.Toast.makeText(context, "Production settings saved", android.widget.Toast.LENGTH_SHORT).show()
+                            }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("Save production settings") }
+                        }
+                    }
                     "Production" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item { Text("Production session", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
                         item {
@@ -338,11 +419,18 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 var expanded by remember { mutableStateOf(false) }
                                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
                                     OutlinedTextField(size, { size=it }, readOnly=true, label={Text("Bottle size")}, trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)}, modifier=Modifier.menuAnchor().fillMaxWidth())
-                                    ExposedDropdownMenu(expanded, {expanded=false}) { listOf("35cl","50cl","75cl","1L","Other").forEach { DropdownMenuItem(text={Text(it)}, onClick={ size=it; expanded=false }) } }
+                                    ExposedDropdownMenu(expanded, {expanded=false}) { bottleSizes.forEach { DropdownMenuItem(text={Text(it)}, onClick={ size=it; expanded=false }) } }
                                 }
-                                NumberField("Bottles produced", bottleCount) { bottleCount=it }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    packOptions.forEach { pack ->
+                                        FilterChip(selected = selectedPackSize == pack, onClick = { selectedPackSize = pack }, label = { Text("$pack / pack") })
+                                    }
+                                }
+                                NumberField("Number of full packs", packCount) { packCount=it }
+                                NumberField("Additional loose bottles", bottleCount) { bottleCount=it }
+                                Text("Calculated total: " + (((packCount.toIntOrNull() ?: 0) * selectedPackSize) + (bottleCount.toIntOrNull() ?: 0)) + " bottles", color = Teal, fontWeight = FontWeight.Bold)
                                 NumberField("Damaged bottles", damaged) { damaged=it }
-                                Button(onClick = { val n=bottleCount.toIntOrNull() ?: 0; val d=damaged.toIntOrNull() ?: 0; if(n>0 && d<=n) scope.launch { dao.addProduction(Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)); bottleCount="0";damaged="0" } }, modifier=Modifier.fillMaxWidth(), enabled=(bottleCount.toIntOrNull() ?: 0)>0 && (damaged.toIntOrNull() ?: 0) <= (bottleCount.toIntOrNull() ?: 0)) { Text("Save production record") }
+                                Button(onClick = { val n=(packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0); val d=damaged.toIntOrNull() ?: 0; if(n>0 && d<=n) scope.launch { dao.addProduction(Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)); bottleCount="0";packCount="0";damaged="0" } }, modifier=Modifier.fillMaxWidth(), enabled=((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))>0 && (damaged.toIntOrNull() ?: 0) <= ((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))) { Text("Save production record") }
                             } }
                         }
                         item { Text("Recent production", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
