@@ -39,6 +39,8 @@ import java.util.*
 data class Production(@PrimaryKey(autoGenerate = true) val id: Long = 0, val date: Long, val size: String, val bottles: Int, val damaged: Int, val durationMinutes: Long, val note: String = "")
 @Entity(tableName = "todos")
 data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val done: Boolean = false, val dueAt: Long? = null)
+@Entity(tableName = "material_movements")
+data class MaterialMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val materialName: String, val quantityDelta: Int, val movementType: String, val note: String = "", val createdAt: Long = System.currentTimeMillis())
 @Entity(tableName = "materials")
 data class MaterialStock(@PrimaryKey val name: String, val opening: Int = 0, val received: Int = 0, val used: Int = 0)
 @Entity(tableName = "finance")
@@ -68,6 +70,8 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("UPDATE production SET bottles=:bottles, damaged=:damaged, size=:size, note=:note WHERE id=:id") suspend fun updateProduction(id:Long,bottles:Int,damaged:Int,size:String,note:String)
     @Query("SELECT * FROM materials ORDER BY name") fun materials(): kotlinx.coroutines.flow.Flow<List<MaterialStock>>
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveMaterial(row:MaterialStock)
+    @Query("SELECT * FROM material_movements ORDER BY createdAt DESC LIMIT 100") fun materialMovements(): kotlinx.coroutines.flow.Flow<List<MaterialMovement>>
+    @Insert suspend fun addMaterialMovement(row: MaterialMovement)
     @Query("SELECT * FROM finance ORDER BY createdAt DESC") fun finance(): kotlinx.coroutines.flow.Flow<List<FinanceEntry>>
     @Insert suspend fun addFinance(row:FinanceEntry)
     @Query("SELECT * FROM staff ORDER BY active DESC, name") fun staff(): kotlinx.coroutines.flow.Flow<List<StaffMember>>
@@ -77,13 +81,18 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("SELECT * FROM inventory ORDER BY createdAt DESC") fun inventory(): kotlinx.coroutines.flow.Flow<List<InventoryEntry>>
     @Insert suspend fun addInventory(row:InventoryEntry)
 }
-@Database(entities = [Production::class, Todo::class, BusinessEvent::class, MaterialStock::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 2, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 3, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS material_movements (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, materialName TEXT NOT NULL, quantityDelta INTEGER NOT NULL, movementType TEXT NOT NULL, note TEXT NOT NULL, createdAt INTEGER NOT NULL)")
+            }
+        }
         @Volatile private var INSTANCE: BubblesDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3).build().also { INSTANCE = it }
         }
     }
 }
@@ -140,6 +149,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var packCount by remember { mutableStateOf("0") }
     var selectedPackSize by remember { mutableIntStateOf(12) }
     val materials by dao.materials().collectAsState(initial=emptyList())
+    val materialMovements by dao.materialMovements().collectAsState(initial=emptyList())
     val finance by dao.finance().collectAsState(initial=emptyList())
     val staff by dao.staff().collectAsState(initial=emptyList())
     val inventory by dao.inventory().collectAsState(initial=emptyList())
