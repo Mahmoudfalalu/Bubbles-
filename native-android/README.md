@@ -2,9 +2,10 @@
 
 Native Kotlin + Jetpack Compose rebuild. Offline-first Room database; no Metro server or JavaScript bundle is required.
 
-## Implemented in the native app
+## Available in the current native UI
 - Production sessions with start/stop timer and duration saved to production logs
-- Manual production records, bottle sizes and damaged-bottle validation
+- Manual production records with 35cl, 50cl, 75cl, 1L and Other sizes
+- Damaged-bottle validation and recent production history
 - Local to-do list with completion and deletion
 - Save business events locally and open the Android Calendar event editor
 - Packaging materials ledger for caps/stickers (opening + received - used)
@@ -13,15 +14,31 @@ Native Kotlin + Jetpack Compose rebuild. Offline-first Room database; no Metro s
 - Staff directory with active/inactive status
 - Production, packaging and finance summary cards
 - Android share sheet for production summary
+- PDF and CSV production exports through Android's system file picker
 - Animated session card, Material 3 components and responsive Compose layout
 
-## Remaining work before production release
-- Add/edit/delete flows for all record types and validated stock reconciliation
-- Due-date task reminders, recurring event rules and notification permission flow
-- Proper PDF and spreadsheet file exports; backup/restore with versioned schema
-- Optional PIN and biometric lock
-- Automated unit/UI tests, database migration tests and physical-device testing
-- Confirm support across API levels and ARM device configurations
+## Additional native utilities (not yet wired into the UI)
+- Hashed optional PIN creation/verification helpers
+- Biometric prompt helper
+- One-time and recurring WorkManager reminder helpers
+- Database file backup helper
+
+These utilities are not presented as finished user-facing features until the corresponding setup, recovery, permission and error-handling screens are integrated and tested.
+
+## Required work before production release
+- Integrate PIN setup, lock screen, lock-on-resume and biometric fallback into app navigation
+- Add task due dates, reminder scheduling/cancellation UI and Android 13+ runtime notification permission handling
+- Add recurring business events and calendar rescheduling/cancellation
+- Implement validated backup **and restore** with a consistent SQLite snapshot, integrity check and schema/version metadata
+- Add editing/deletion and audit-safe correction flows for production, finance, stock and event records
+- Implement per-bottle-size stock reconciliation; prevent negative balances and duplicate dispatch/sales counting
+- Add configurable bottle sizes and bottles-per-pack
+- Add date filters, period comparisons, expense categories and downloadable full business reports
+- Add Room migrations and automated database, calculation, export and UI tests
+- Test on physical Android devices and API levels 23–35
+
+## Data safety
+Room is configured without destructive migration fallback. This intentionally prefers a visible migration error over silently deleting business records. Any future database schema change must ship with a tested migration.
 
 ## Build
 Use JDK 17 and Gradle 8.9:
@@ -30,9 +47,9 @@ gradle -p native-android assembleDebug
 ```
 APK: `native-android/app/build/outputs/apk/debug/app-debug.apk`.
 
-GitHub Actions builds the standalone native APK when native project files change. Download the artifact only after the workflow succeeds.
+GitHub Actions builds a standalone native APK when native project files change. Download the artifact only after the workflow succeeds.
 
 ## Compatibility
-Minimum Android API: 23 (Android 6.0). Device compatibility and real-phone testing are required before production use.
+Minimum Android API: 23 (Android 6.0). This is a declared minimum, not a claim of completed device certification. Physical-device testing remains required.
 
 Developer: Mahmoud Falalu · mahmudfalalumahfal@gmail.com
