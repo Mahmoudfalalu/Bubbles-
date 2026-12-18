@@ -146,7 +146,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                         Text(if (runningSince == null) "Production timer is ready" else "Production in progress", fontWeight = FontWeight.Bold)
                                     }
                                     Text(formatDuration(elapsed), Modifier.padding(vertical = 12.dp).scale(scale), style = MaterialTheme.typography.headlineLarge, color = Navy, fontWeight = FontWeight.Bold)
-                                    Button(onClick = { if (runningSince == null) { runningSince = System.currentTimeMillis(); elapsed = 0 } else { runningSince = null; tab = "Production" } }, modifier = Modifier.fillMaxWidth()) {
+                                    Button(onClick = { if (runningSince == null) { runningSince = System.currentTimeMillis(); elapsed = 0 } else { tab = "Production" } }, modifier = Modifier.fillMaxWidth()) {
                                         Icon(if (runningSince == null) Icons.Default.PlayArrow else Icons.Default.Stop, null)
                                         Spacer(Modifier.width(8.dp))
                                         Text(if (runningSince == null) "Start production" else "Stop & record production")
@@ -179,7 +179,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 var expanded by remember { mutableStateOf(false) }
                                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
                                     OutlinedTextField(size, { size=it }, readOnly=true, label={Text("Bottle size")}, trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)}, modifier=Modifier.menuAnchor().fillMaxWidth())
-                                    ExposedDropdownMenu(expanded, {expanded=false}) { listOf("35cl","50cl","75cl","1L","Other").forEach { DropdownMenuItem(text={Text(it)}, onClick={ {size=it;expanded=false} }) } }
+                                    ExposedDropdownMenu(expanded, {expanded=false}) { listOf("35cl","50cl","75cl","1L","Other").forEach { DropdownMenuItem(text={Text(it)}, onClick={ size=it; expanded=false }) } }
                                 }
                                 NumberField("Bottles produced", bottleCount) { bottleCount=it }
                                 NumberField("Damaged bottles", damaged) { damaged=it }
