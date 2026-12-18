@@ -3,6 +3,7 @@ package com.mahfalalu.bubblesmanager
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -28,6 +29,24 @@ internal object BubblesDesign {
     val success = Color(0xFF267A58)
     val warning = Color(0xFFAD6B16)
     val danger = Color(0xFFB54747)
+
+    val darkColors = darkColorScheme(
+        primary = Color(0xFF70D0C7),
+        onPrimary = Color(0xFF003735),
+        primaryContainer = Color(0xFF07504D),
+        onPrimaryContainer = Color(0xFF9CF2E7),
+        secondary = Color(0xFFB7D9D5),
+        onSecondary = Color(0xFF203735),
+        tertiary = Color(0xFFFFC078),
+        background = Color(0xFF101B1D),
+        onBackground = Color(0xFFE1EDEC),
+        surface = Color(0xFF172527),
+        onSurface = Color(0xFFE1EDEC),
+        surfaceVariant = Color(0xFF263638),
+        onSurfaceVariant = Color(0xFFB8C9C7),
+        outline = Color(0xFF526563),
+        error = Color(0xFFFFB4AB)
+    )
 
     val colors = lightColorScheme(
         primary = teal,
