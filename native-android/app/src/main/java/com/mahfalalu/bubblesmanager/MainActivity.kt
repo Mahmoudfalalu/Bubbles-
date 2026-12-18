@@ -628,7 +628,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                     val n=(packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0)
                                     val d=damaged.toIntOrNull() ?: 0
                                     val requested=materials.associate { it.name to (productionConsumption[it.name]?.toIntOrNull() ?: 0) }
-                                    val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used) }
+                                    val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used-it.damaged) }
                                     if(n>0 && d in 0..n && insufficient==null) {
                                         val record=Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)
                                         val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
@@ -824,8 +824,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { MetricCard("Good bottles this month", insights.goodBottlesThisMonth.toString()) }
                         item { MetricCard("Income", "%.2f".format(finance.filter{it.kind=="Income"}.sumOf{it.amount})) }
                         item { MetricCard("Expenses", "%.2f".format(finance.filter{it.kind=="Expense"}.sumOf{it.amount})) }
-                        item { MetricCard("Caps balance",materials.firstOrNull{it.name.equals("Caps",true)}?.let{(it.opening+it.received-it.used).toString()} ?: "Not set") }
-                        item { MetricCard("Stickers balance",materials.firstOrNull{it.name.equals("Stickers",true)}?.let{(it.opening+it.received-it.used).toString()} ?: "Not set") }
+                        item { MetricCard("Caps balance",materials.firstOrNull{it.name.equals("Caps",true)}?.let{(it.opening+it.received-it.used-it.damaged).toString()} ?: "Not set") }
+                        item { MetricCard("Stickers balance",materials.firstOrNull{it.name.equals("Stickers",true)}?.let{(it.opening+it.received-it.used-it.damaged).toString()} ?: "Not set") }
                         item { Button(onClick={
                             val lines=productions.joinToString("\n") { "${dateFmt.format(Date(it.date))}, ${it.size}, ${it.bottles}, damaged ${it.damaged}, ${it.durationMinutes} min" }
                             val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report").putExtra(Intent.EXTRA_TEXT,"BUBBLES O² MANAGER\nProduction report\n\n$lines\n\nDeveloper: Mahmoud Falalu")
