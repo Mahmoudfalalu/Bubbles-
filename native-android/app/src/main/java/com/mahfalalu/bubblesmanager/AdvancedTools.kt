@@ -123,7 +123,7 @@ object AdvancedTools {
     ): java.io.File = withContext(Dispatchers.IO) {
         val directory = java.io.File(context.cacheDir, "shared-reports").apply { mkdirs() }
         val file = java.io.File(directory, "bubbles-production-report-${System.currentTimeMillis()}.pdf")
-        file.outputStream().use { writeProductionPdf(it, rows, notes, periodInventory, periodFinance, materials, periodLabel, allInventory) }
+        file.outputStream().use { writeProductionPdf(it, rows, notes, periodInventory, periodFinance, materials, materialMovements, periodLabel, allInventory) }
         file
     }
 
