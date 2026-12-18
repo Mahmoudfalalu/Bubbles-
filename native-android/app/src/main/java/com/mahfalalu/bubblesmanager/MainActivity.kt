@@ -48,7 +48,7 @@ data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: St
 @Entity(tableName = "material_movements")
 data class MaterialMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val materialName: String, val quantityDelta: Int, val movementType: String, val note: String = "", val createdAt: Long = System.currentTimeMillis())
 @Entity(tableName = "materials")
-data class MaterialStock(@PrimaryKey val name: String, val opening: Int = 0, val received: Int = 0, val used: Int = 0)
+data class MaterialStock(@PrimaryKey val name: String, val opening: Int = 0, val received: Int = 0, val used: Int = 0, val unit: String = "pcs", val damaged: Int = 0)
 @Entity(tableName = "finance")
 data class FinanceEntry(@PrimaryKey(autoGenerate = true) val id: Long = 0, val kind: String, val category: String, val amount: Double, val memo: String, val createdAt: Long)
 @Entity(tableName = "staff")
@@ -105,7 +105,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
         movements.forEach { addMaterialMovement(it) }
     }
 }
-@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 5, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 6, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
@@ -124,10 +124,16 @@ abstract class BubblesDb : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, attachmentPath TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
             }
         }
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE materials ADD COLUMN unit TEXT NOT NULL DEFAULT 'pcs'")
+                db.execSQL("ALTER TABLE materials ADD COLUMN damaged INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         @Volatile private var INSTANCE: BubblesDb? = null
         fun closeInstance() = synchronized(this) { INSTANCE?.close(); INSTANCE = null }
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { INSTANCE = it }
         }
     }
 }
@@ -229,6 +235,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var materialOpening by remember { mutableStateOf("0") }
     var materialReceived by remember { mutableStateOf("0") }
     var materialUsed by remember { mutableStateOf("0") }
+    var materialDamaged by remember { mutableStateOf("0") }
+    var materialUnit by remember { mutableStateOf("pcs") }
     var materialMovementNote by remember { mutableStateOf("") }
     var productionConsumption by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var financeKind by remember { mutableStateOf("Expense") }
@@ -576,7 +584,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                         val produced=bottleCount.toIntOrNull() ?: 0
                                         val damagedCount=damaged.toIntOrNull() ?: 0
                                         val requested=materials.associate { it.name to (productionConsumption[it.name]?.toIntOrNull() ?: 0) }
-                                        val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used) }
+                                        val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used-it.damaged) }
                                         if (runningSince != null && produced > 0 && damagedCount in 0..produced && insufficient == null) {
                                             val record=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=damagedCount,durationMinutes=elapsed/60)
                                             val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
@@ -709,29 +717,34 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     }
                     "Stock" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Stock & packaging",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
-                        item { Text("Packaging balance = opening + received - used",color=Color.Gray) }
-                        item { OutlinedTextField(materialName,{materialName=it},label={Text("Material name (Caps / Stickers)")},modifier=Modifier.fillMaxWidth()) }
+                        item { Text("Packaging balance = opening + received - used - damaged",color=Color.Gray) }
+                        item { OutlinedTextField(materialName,{materialName=it},label={Text("Material name (e.g. Caps, Labels, Shrink wrap)")},modifier=Modifier.fillMaxWidth()) }
+                        item { OutlinedTextField(materialUnit,{materialUnit=it},label={Text("Unit (pcs, rolls, kg, litres, packs)")},modifier=Modifier.fillMaxWidth()) }
                         item { NumberField("Opening quantity",materialOpening){materialOpening=it} }
                         item { NumberField("Newly received",materialReceived){materialReceived=it} }
                         item { NumberField("Quantity used",materialUsed){materialUsed=it} }
+                        item { NumberField("Damaged / wasted quantity",materialDamaged){materialDamaged=it} }
                         item { OutlinedTextField(materialMovementNote,{materialMovementNote=it},label={Text("Reason / reference (e.g. damaged caps)")},modifier=Modifier.fillMaxWidth()) }
                         item { Button(onClick={
                             val op=materialOpening.toIntOrNull()?:0
                             val rec=materialReceived.toIntOrNull()?:0
                             val use=materialUsed.toIntOrNull()?:0
+                            val damage=materialDamaged.toIntOrNull()?:0
                             val name=materialName.trim()
                             val previous=materials.firstOrNull { it.name.equals(name,true) }
-                            if(name.isNotBlank() && op+rec>=use && op>=0 && rec>=0 && use>=0) scope.launch {
+                            if(name.isNotBlank() && materialUnit.isNotBlank() && op+rec>=use+damage && op>=0 && rec>=0 && use>=0 && damage>=0) scope.launch {
                                 val openingDelta=op-(previous?.opening ?: 0)
                                 val receivedDelta=rec-(previous?.received ?: 0)
                                 val usedDelta=use-(previous?.used ?: 0)
+                                val damagedDelta=damage-(previous?.damaged ?: 0)
                                 val movements=buildList {
                                     if(openingDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=openingDelta,movementType="Opening adjustment",note=materialMovementNote.ifBlank { "Stock balance entry" }))
                                     if(receivedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=receivedDelta,movementType="Received adjustment",note=materialMovementNote.ifBlank { "Stock received entry" }))
                                     if(usedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=-usedDelta,movementType="Usage adjustment",note=materialMovementNote.ifBlank { "Manual usage entry" }))
+                                    if(damagedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=-damagedDelta,movementType="Damage / waste adjustment",note=materialMovementNote.ifBlank { "Damaged or wasted material" }))
                                 }
-                                dao.saveMaterialAndMovements(MaterialStock(name,op,rec,use),movements)
-                                materialReceived="0";materialUsed="0";materialMovementNote=""
+                                dao.saveMaterialAndMovements(MaterialStock(name,op,rec,use,materialUnit.trim(),damage),movements)
+                                materialReceived="0";materialUsed="0";materialDamaged="0";materialMovementNote=""
                             }
                         },modifier=Modifier.fillMaxWidth()) { Text("Save material balance") } }
                         items(materials) { m -> MetricCard(m.name,(m.opening+m.received-m.used).toString()+" remaining") }
