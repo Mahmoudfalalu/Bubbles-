@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.room.*
+import androidx.room.migration.Migration
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -542,8 +543,32 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { NumberField("Opening quantity",materialOpening){materialOpening=it} }
                         item { NumberField("Newly received",materialReceived){materialReceived=it} }
                         item { NumberField("Quantity used",materialUsed){materialUsed=it} }
-                        item { Button(onClick={ val op=materialOpening.toIntOrNull()?:0; val rec=materialReceived.toIntOrNull()?:0; val use=materialUsed.toIntOrNull()?:0; if(materialName.isNotBlank() && op+rec>=use) scope.launch { dao.saveMaterial(MaterialStock(materialName.trim(),op,rec,use));materialReceived="0";materialUsed="0" } },modifier=Modifier.fillMaxWidth()) { Text("Save material balance") } }
+                        item { Button(onClick={
+                            val op=materialOpening.toIntOrNull()?:0
+                            val rec=materialReceived.toIntOrNull()?:0
+                            val use=materialUsed.toIntOrNull()?:0
+                            val name=materialName.trim()
+                            val previous=materials.firstOrNull { it.name.equals(name,true) }
+                            if(name.isNotBlank() && op+rec>=use && op>=0 && rec>=0 && use>=0) scope.launch {
+                                dao.saveMaterial(MaterialStock(name,op,rec,use))
+                                val openingDelta=op-(previous?.opening ?: 0)
+                                val receivedDelta=rec-(previous?.received ?: 0)
+                                val usedDelta=use-(previous?.used ?: 0)
+                                if(openingDelta!=0) dao.addMaterialMovement(MaterialMovement(materialName=name,quantityDelta=openingDelta,movementType="Opening adjustment",note="Stock balance entry"))
+                                if(receivedDelta!=0) dao.addMaterialMovement(MaterialMovement(materialName=name,quantityDelta=receivedDelta,movementType="Received adjustment",note="Stock received entry"))
+                                if(usedDelta!=0) dao.addMaterialMovement(MaterialMovement(materialName=name,quantityDelta=-usedDelta,movementType="Usage adjustment",note="Manual usage entry"))
+                                materialReceived="0";materialUsed="0"
+                            }
+                        },modifier=Modifier.fillMaxWidth()) { Text("Save material balance") } }
                         items(materials) { m -> MetricCard(m.name,(m.opening+m.received-m.used).toString()+" remaining") }
+                        item { Divider(); Text("Material movement history",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
+                        items(materialMovements) { movement ->
+                            Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                Text(movement.materialName+" • "+(if(movement.quantityDelta>0) "+" else "")+movement.quantityDelta, fontWeight=FontWeight.Bold, color=if(movement.quantityDelta>=0) Teal else Color(0xFFB45353))
+                                Text(movement.movementType+" • "+dateFmt.format(Date(movement.createdAt)), color=Color.Gray)
+                                if(movement.note.isNotBlank()) Text(movement.note, color=Color.Gray)
+                            } }
+                        }
                         item { Divider(); Text("Bottle stock movement ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
                         item { OutlinedTextField(inventorySize,{inventorySize=it},label={Text("Bottle size")},modifier=Modifier.fillMaxWidth()) }
                         item { NumberField("Bottle quantity",inventoryQty){inventoryQty=it} }
