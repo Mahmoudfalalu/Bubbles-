@@ -287,12 +287,38 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var reportStartDate by remember { mutableStateOf(reportToday) }
     var reportEndDate by remember { mutableStateOf(reportToday) }
     var reportAllDates by remember { mutableStateOf(false) }
+    var showReportStartPicker by remember { mutableStateOf(false) }
+    var showReportEndPicker by remember { mutableStateOf(false) }
+    val reportStartPickerState = rememberDatePickerState()
+    val reportEndPickerState = rememberDatePickerState()
+    val reportTeamSelection = remember { mutableStateListOf<Long>() }
     fun reportDateMillis(value: String): Long? = runCatching {
         java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(value)?.time
     }.getOrNull()
     val reportStartMillis = if (reportAllDates) null else reportDateMillis(reportStartDate)
     val reportEndMillis = if (reportAllDates) null else reportDateMillis(reportEndDate)?.let { end ->
         java.util.Calendar.getInstance().apply { timeInMillis = end; add(java.util.Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+    }
+    fun reportDateString(offsetDays: Int = 0): String {
+        val calendar = java.util.Calendar.getInstance()
+        calendar.add(java.util.Calendar.DAY_OF_YEAR, offsetDays)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.time)
+    }
+    fun applyReportPreset(preset: String) {
+        val today = reportDateString()
+        when (preset) {
+            "Today" -> { reportStartDate = today; reportEndDate = today; reportAllDates = false }
+            "Yesterday" -> { val d = reportDateString(-1); reportStartDate = d; reportEndDate = d; reportAllDates = false }
+            "7 days" -> { reportStartDate = reportDateString(-6); reportEndDate = today; reportAllDates = false }
+            "Monthly" -> {
+                val c = java.util.Calendar.getInstance()
+                c.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                reportStartDate = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.time)
+                reportEndDate = today
+                reportAllDates = false
+            }
+            "All records" -> reportAllDates = true
+        }
     }
     val reportProductions = remember(productions, reportStartMillis, reportEndMillis, reportAllDates) {
         productions.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.date >= reportStartMillis && row.date < reportEndMillis) }
@@ -347,7 +373,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
         if (uri != null) scope.launch {
             runCatching {
                 val periodMovements = dao.materialMovementsForReport(if (reportAllDates) null else reportStartMillis, if (reportAllDates) null else reportEndMillis)
-                AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes, reportInventory, reportFinance, materials, periodMovements, if (reportAllDates) "All records" else "$reportStartDate to $reportEndDate", inventory)
+                AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes, reportInventory, reportFinance, materials, periodMovements, if (reportAllDates) "All records" else "$reportStartDate to $reportEndDate", inventory, staff.filter { it.id in reportTeamSelection }.map { it.name to it.role })
             }
                 .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
@@ -1530,7 +1556,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                                 val label = if (reportAllDates) "All records" else "$reportStartDate to $reportEndDate"
                                                 val file = AdvancedTools.createProductionPdfFile(
                                                     context, reportProductions, reportNotes, reportInventory, reportFinance,
-                                                    materials, periodMovements, label, inventory
+                                                    materials, periodMovements, label, inventory, staff.filter { it.id in reportTeamSelection }.map { it.name to it.role }
                                                 )
                                                 val contentUri = androidx.core.content.FileProvider.getUriForFile(
                                                     context, context.packageName + ".fileprovider", file
@@ -1564,14 +1590,48 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                     Text("Report date control", fontWeight=FontWeight.Bold, color=Navy)
                                     Text("Choose one day for a daily report or set a start and end date for a custom period. Production records and manager notes are filtered together.", color=Color.DarkGray, style=MaterialTheme.typography.bodySmall)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(reportStartDate, { reportStartDate=it; reportAllDates=false }, label={Text("From (YYYY-MM-DD)")}, modifier=Modifier.weight(1f), singleLine=true)
-                                        OutlinedTextField(reportEndDate, { reportEndDate=it; reportAllDates=false }, label={Text("To (YYYY-MM-DD)")}, modifier=Modifier.weight(1f), singleLine=true)
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalAlignment=Alignment.CenterVertically) {
+                                        OutlinedButton(onClick={ reportStartPickerState.selectedDateMillis = reportDateMillis(reportStartDate); showReportStartPicker = true }, modifier=Modifier.weight(1f)) {
+                                            Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(6.dp)); Text("From\n$reportStartDate", maxLines=2)
+                                        }
+                                        OutlinedButton(onClick={ reportEndPickerState.selectedDateMillis = reportDateMillis(reportEndDate); showReportEndPicker = true }, modifier=Modifier.weight(1f)) {
+                                            Icon(Icons.Default.Event, null); Spacer(Modifier.width(6.dp)); Text("To\n$reportEndDate", maxLines=2)
+                                        }
                                     }
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                        FilterChip(selected=!reportAllDates && reportStartDate==reportToday && reportEndDate==reportToday,onClick={reportStartDate=reportToday;reportEndDate=reportToday;reportAllDates=false},label={Text("Today")})
-                                        FilterChip(selected=reportAllDates,onClick={reportAllDates=true},label={Text("All records")})
-                                        TextButton(onClick={reportStartDate=reportToday;reportEndDate=reportToday;reportAllDates=false}) { Text("Reset") }
+                                    AnimatedVisibility(visible = showReportStartPicker || showReportEndPicker) {
+                                        Text("📅 Select a date, then confirm below.", color=Teal, style=MaterialTheme.typography.bodySmall)
+                                    }
+                                    Row(horizontalArrangement=Arrangement.spacedBy(4.dp), modifier=Modifier.fillMaxWidth()) {
+                                        listOf("Today", "Yesterday", "7 days", "Monthly", "All records").forEach { preset ->
+                                            FilterChip(selected = when(preset) {
+                                                "Today" -> !reportAllDates && reportStartDate==reportToday && reportEndDate==reportToday
+                                                "Yesterday" -> !reportAllDates && reportStartDate==reportDateString(-1) && reportEndDate==reportDateString(-1)
+                                                "All records" -> reportAllDates
+                                                else -> false
+                                            }, onClick={ applyReportPreset(preset) }, label={ Text(when(preset) { "7 days" -> "7 days"; "Monthly" -> "Month"; "All records" -> "All"; else -> preset }, maxLines=1) })
+                                        }
+                                    }
+                                    if (showReportStartPicker) {
+                                        DatePickerDialog(onDismissRequest={showReportStartPicker=false}, confirmButton={TextButton(onClick={
+                                            reportStartPickerState.selectedDateMillis?.let { reportStartDate = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it)); reportAllDates=false }
+                                            showReportStartPicker=false
+                                        }){Text("Apply")}}, dismissButton={TextButton(onClick={showReportStartPicker=false}){Text("Cancel")}}) { DatePicker(state=reportStartPickerState, showModeToggle=true) }
+                                    }
+                                    if (showReportEndPicker) {
+                                        DatePickerDialog(onDismissRequest={showReportEndPicker=false}, confirmButton={TextButton(onClick={
+                                            reportEndPickerState.selectedDateMillis?.let { reportEndDate = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it)); reportAllDates=false }
+                                            showReportEndPicker=false
+                                        }){Text("Apply")}}, dismissButton={TextButton(onClick={showReportEndPicker=false}){Text("Cancel")}}) { DatePicker(state=reportEndPickerState, showModeToggle=true) }
+                                    }
+                                    Text("👥 Add team members to the PDF (optional)", color=Navy, fontWeight=FontWeight.SemiBold)
+                                    staff.filter { it.active }.forEach { member ->
+                                        Row(verticalAlignment=Alignment.CenterVertically) {
+                                            Checkbox(checked=member.id in reportTeamSelection, onCheckedChange={ checked ->
+                                                if (checked && member.id !in reportTeamSelection) reportTeamSelection.add(member.id)
+                                                else reportTeamSelection.remove(member.id)
+                                            })
+                                            Text("${member.name} • ${member.role}", style=MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                     if (!reportAllDates && (reportStartMillis==null || reportEndMillis==null || reportEndMillis<=reportStartMillis)) {
                                         Text("Enter valid dates in YYYY-MM-DD format; the end date must not be before the start date.", color=Color(0xFFB42318), style=MaterialTheme.typography.bodySmall)
