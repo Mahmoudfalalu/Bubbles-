@@ -282,6 +282,29 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val finance by dao.finance().collectAsState(initial=emptyList())
     val staff by dao.staff().collectAsState(initial=emptyList())
     val inventory by dao.inventory().collectAsState(initial=emptyList())
+    fun movementCutoff(period: String): Long? = when (period) {
+        "7 days" -> System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        "30 days" -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        else -> null
+    }
+    val filteredMaterialMovements = remember(materialMovements, materialHistorySearch, materialHistoryDirection, materialHistoryPeriod) {
+        val query = materialHistorySearch.trim().lowercase(Locale.ROOT)
+        val cutoff = movementCutoff(materialHistoryPeriod)
+        materialMovements.filter { row ->
+            val directionMatches = materialHistoryDirection == "All" || (materialHistoryDirection == "In" && row.quantityDelta > 0) || (materialHistoryDirection == "Out" && row.quantityDelta < 0)
+            val queryMatches = query.isBlank() || listOf(row.materialName, row.movementType, row.note, row.productionId?.toString().orEmpty()).any { it.lowercase(Locale.ROOT).contains(query) }
+            directionMatches && queryMatches && (cutoff == null || row.createdAt >= cutoff)
+        }
+    }
+    val filteredStockLedger = remember(inventory, stockLedgerSearch, stockLedgerDirection, stockLedgerPeriod) {
+        val query = stockLedgerSearch.trim().lowercase(Locale.ROOT)
+        val cutoff = movementCutoff(stockLedgerPeriod)
+        inventory.filter { row ->
+            val directionMatches = stockLedgerDirection == "All" || (stockLedgerDirection == "In" && row.quantity > 0) || (stockLedgerDirection == "Out" && row.quantity < 0)
+            val queryMatches = query.isBlank() || listOf(row.bottleSize, row.kind, row.memo).any { it.lowercase(Locale.ROOT).contains(query) }
+            directionMatches && queryMatches && (cutoff == null || row.createdAt >= cutoff)
+        }
+    }
     val reportInventory = remember(inventory, reportStartMillis, reportEndMillis, reportAllDates) {
         inventory.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.createdAt >= reportStartMillis && row.createdAt < reportEndMillis) }
     }
@@ -377,6 +400,12 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var inventoryKind by remember { mutableStateOf("Stock adjustment") }
     var inventoryDirection by remember { mutableStateOf("In") }
     var inventoryMemo by remember { mutableStateOf("") }
+    var materialHistorySearch by remember { mutableStateOf("") }
+    var materialHistoryDirection by remember { mutableStateOf("All") }
+    var materialHistoryPeriod by remember { mutableStateOf("All time") }
+    var stockLedgerSearch by remember { mutableStateOf("") }
+    var stockLedgerDirection by remember { mutableStateOf("All") }
+    var stockLedgerPeriod by remember { mutableStateOf("All time") }
     var inventoryQuantityUnit by remember { mutableStateOf("Bottles") }
     var inventoryPackSize by remember { mutableStateOf(12) }
     var runningSince by remember { mutableStateOf<Long?>(null) }
@@ -1402,17 +1431,23 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     }
                     "Material history" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Material movement history",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
-                        item { Text("Full history of receipts, production consumption, damage and adjustments. Historical entries remain visible even after a zero-balance material is removed.",color=Color.Gray) }
-                        item { DashboardMetricPair("Materials",materials.size.toString(),"Movement records",materialMovements.size.toString(),Icons.Default.Inventory,Icons.Default.History) }
-                        if(materialMovements.isEmpty()) item { Text("No material movements recorded yet.",color=Color.Gray) }
-                        items(materialMovements,key={it.id}) { m -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Icon(if(m.quantityDelta>=0)Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,null,tint=if(m.quantityDelta>=0)Teal else Color(0xFFB45353));Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)) { Text(m.materialName+" • "+(if(m.quantityDelta>0)"+" else "")+m.quantityDelta+" "+(materials.firstOrNull{it.name==m.materialName}?.unit?:""),fontWeight=FontWeight.Bold);Text(m.movementType+" • "+dateFmt.format(Date(m.createdAt)),color=Color.Gray);if(m.note.isNotBlank())Text(m.note,color=Color.Gray);m.productionId?.let{Text("Production #$it",style=MaterialTheme.typography.labelSmall,color=Teal)} } } } }
+                        item { Text("Search by material, movement type, note or production ID. Filter by direction and date range.",color=Color.Gray) }
+                        item { OutlinedTextField(value=materialHistorySearch,onValueChange={materialHistorySearch=it},modifier=Modifier.fillMaxWidth(),label={Text("Search material history")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,trailingIcon={if(materialHistorySearch.isNotBlank())({IconButton(onClick={materialHistorySearch=""}){Icon(Icons.Default.Close,"Clear search")}})else null}) }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All","In","Out").forEach { v -> FilterChip(selected=materialHistoryDirection==v,onClick={materialHistoryDirection=v},label={Text(v)}) } } }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All time","7 days","30 days").forEach { v -> FilterChip(selected=materialHistoryPeriod==v,onClick={materialHistoryPeriod=v},label={Text(v)}) } } }
+                        item { DashboardMetricPair("Materials",materials.size.toString(),"Matching movements",filteredMaterialMovements.size.toString(),Icons.Default.Inventory,Icons.Default.History) }
+                        if(filteredMaterialMovements.isEmpty()) item { Text(if(materialMovements.isEmpty())"No material movements recorded yet." else "No movements match these filters.",color=Color.Gray) }
+                        items(filteredMaterialMovements,key={it.id}) { m -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Icon(if(m.quantityDelta>=0)Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,null,tint=if(m.quantityDelta>=0)Teal else Color(0xFFB45353));Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)) { Text(m.materialName+" • "+(if(m.quantityDelta>0)"+" else "")+m.quantityDelta+" "+(materials.firstOrNull{it.name==m.materialName}?.unit?: ""),fontWeight=FontWeight.Bold);Text(m.movementType+" • "+dateFmt.format(Date(m.createdAt)),color=Color.Gray);if(m.note.isNotBlank())Text(m.note,color=Color.Gray);m.productionId?.let{Text("Production #$it",style=MaterialTheme.typography.labelSmall,color=Teal)} } } } }
                     }
                     "Stock ledger" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Finished-goods stock ledger",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
-                        item { Text("Full movement history for finished bottles: production receipts, dispatches, damage and stock adjustments.",color=Color.Gray) }
-                        item { DashboardMetricPair("Movement records",inventory.size.toString(),"Current balance",inventory.sumOf{it.quantity}.toString()+" bottles",Icons.Default.ReceiptLong,Icons.Default.Inventory) }
-                        if(inventory.isEmpty()) item { Text("No finished-stock movements recorded yet.",color=Color.Gray) }
-                        items(inventory,key={it.id}) { e -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Icon(when { e.kind.contains("damage",true)->Icons.Default.WarningAmber;e.kind.contains("dispatch",true)->Icons.Default.LocalShipping;e.quantity>=0->Icons.Default.ArrowDownward;else->Icons.Default.ArrowUpward },null,tint=if(e.quantity>=0)Teal else Color(0xFFB45353));Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)) { Text(e.bottleSize+" • "+(if(e.quantity>0)"+" else "")+e.quantity+" bottles",fontWeight=FontWeight.Bold);Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)),color=Color.Gray);if(e.memo.isNotBlank())Text(e.memo,color=Color.Gray) } } } }
+                        item { Text("Search movements and filter by stock direction and date range.",color=Color.Gray) }
+                        item { OutlinedTextField(value=stockLedgerSearch,onValueChange={stockLedgerSearch=it},modifier=Modifier.fillMaxWidth(),label={Text("Search stock ledger")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,trailingIcon={if(stockLedgerSearch.isNotBlank())({IconButton(onClick={stockLedgerSearch=""}){Icon(Icons.Default.Close,"Clear search")}})else null}) }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All","In","Out").forEach { v -> FilterChip(selected=stockLedgerDirection==v,onClick={stockLedgerDirection=v},label={Text(v)}) } } }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All time","7 days","30 days").forEach { v -> FilterChip(selected=stockLedgerPeriod==v,onClick={stockLedgerPeriod=v},label={Text(v)}) } } }
+                        item { DashboardMetricPair("Matching movements",filteredStockLedger.size.toString(),"Current balance",inventory.sumOf{it.quantity}.toString()+" bottles",Icons.Default.ReceiptLong,Icons.Default.Inventory) }
+                        if(filteredStockLedger.isEmpty()) item { Text(if(inventory.isEmpty())"No finished-stock movements recorded yet." else "No movements match these filters.",color=Color.Gray) }
+                        items(filteredStockLedger,key={it.id}) { e -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Icon(when { e.kind.contains("damage",true)->Icons.Default.WarningAmber;e.kind.contains("dispatch",true)->Icons.Default.LocalShipping;e.quantity>=0->Icons.Default.ArrowDownward;else->Icons.Default.ArrowUpward },null,tint=if(e.quantity>=0)Teal else Color(0xFFB45353));Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)) { Text(e.bottleSize+" • "+(if(e.quantity>0)"+" else "")+e.quantity+" bottles",fontWeight=FontWeight.Bold);Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)),color=Color.Gray);if(e.memo.isNotBlank())Text(e.memo,color=Color.Gray) } } } }
                     }
                     "Finance" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Income & expenses",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
