@@ -168,6 +168,20 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var editDamagedTotal by remember { mutableStateOf("") }
     var editProductionNote by remember { mutableStateOf("") }
     val productions by dao.production().collectAsState(initial = emptyList())
+    val reportToday = remember { java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    var reportStartDate by remember { mutableStateOf(reportToday) }
+    var reportEndDate by remember { mutableStateOf(reportToday) }
+    var reportAllDates by remember { mutableStateOf(false) }
+    fun reportDateMillis(value: String): Long? = runCatching {
+        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(value)?.time
+    }.getOrNull()
+    val reportStartMillis = if (reportAllDates) null else reportDateMillis(reportStartDate)
+    val reportEndMillis = if (reportAllDates) null else reportDateMillis(reportEndDate)?.let { end ->
+        java.util.Calendar.getInstance().apply { timeInMillis = end; add(java.util.Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+    }
+    val reportProductions = remember(productions, reportStartMillis, reportEndMillis, reportAllDates) {
+        productions.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.date >= reportStartMillis && row.date < reportEndMillis) }
+    }
     val deletedProductions by dao.deletedProduction().collectAsState(initial = emptyList())
     var confirmRestoreBackup by remember { mutableStateOf(false) }
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -190,20 +204,23 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     }
     val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
-            runCatching { AdvancedTools.exportProductionCsv(context, uri, productions) }
+            runCatching { AdvancedTools.exportProductionCsv(context, uri, reportProductions) }
                 .onSuccess { android.widget.Toast.makeText(context, "CSV report saved", android.widget.Toast.LENGTH_SHORT).show() }
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
     }
     val pdfExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) scope.launch {
-            runCatching { AdvancedTools.exportProductionPdf(context, uri, productions) }
+            runCatching { AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes) }
                 .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
     }
     val todos by dao.todos().collectAsState(initial = emptyList())
     val notes by dao.notes().collectAsState(initial = emptyList())
+    val reportNotes = remember(notes, reportStartMillis, reportEndMillis, reportAllDates) {
+        notes.filter { note -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && note.createdAt >= reportStartMillis && note.createdAt < reportEndMillis) }
+    }
     var noteTitle by remember { mutableStateOf("") }
     var noteBody by remember { mutableStateOf("") }
     var noteAttachment by remember { mutableStateOf<String?>(null) }
@@ -827,6 +844,32 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     }
                     else -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         item { Text("Reports & insights",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item {
+                            Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFEAF3F2))) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    Text("Report date control", fontWeight=FontWeight.Bold, color=Navy)
+                                    Text("Choose one day for a daily report or set a start and end date for a custom period. Production records and manager notes are filtered together.", color=Color.DarkGray, style=MaterialTheme.typography.bodySmall)
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(reportStartDate, { reportStartDate=it; reportAllDates=false }, label={Text("From (YYYY-MM-DD)")}, modifier=Modifier.weight(1f), singleLine=true)
+                                        OutlinedTextField(reportEndDate, { reportEndDate=it; reportAllDates=false }, label={Text("To (YYYY-MM-DD)")}, modifier=Modifier.weight(1f), singleLine=true)
+                                    }
+                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(selected=!reportAllDates && reportStartDate==reportToday && reportEndDate==reportToday,onClick={reportStartDate=reportToday;reportEndDate=reportToday;reportAllDates=false},label={Text("Today")})
+                                        FilterChip(selected=reportAllDates,onClick={reportAllDates=true},label={Text("All records")})
+                                        TextButton(onClick={reportStartDate=reportToday;reportEndDate=reportToday;reportAllDates=false}) { Text("Reset") }
+                                    }
+                                    if (!reportAllDates && (reportStartMillis==null || reportEndMillis==null || reportEndMillis<=reportStartMillis)) {
+                                        Text("Enter valid dates in YYYY-MM-DD format; the end date must not be before the start date.", color=Color(0xFFB42318), style=MaterialTheme.typography.bodySmall)
+                                    } else {
+                                        Text("${reportProductions.size} production records • ${reportNotes.size} notes", color=Teal, fontWeight=FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                        item { MetricCard("Selected-period bottles produced",reportProductions.sumOf{it.bottles}.toString()) }
+                        item { MetricCard("Selected-period good bottles",reportProductions.sumOf{(it.bottles-it.damaged).coerceAtLeast(0)}.toString()) }
+                        item { MetricCard("Selected-period damaged bottles",reportProductions.sumOf{it.damaged}.toString()) }
+                        item { MetricCard("Manager notes in period",reportNotes.size.toString()) }
                         item { MetricCard("Total bottles produced",productions.sumOf{it.bottles}.toString()) }
                         item { MetricCard("Good bottles",totalGood.toString()) }
                         item { MetricCard("Damaged bottles",productions.sumOf{it.damaged}.toString()) }
@@ -848,8 +891,24 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report").putExtra(Intent.EXTRA_TEXT,"BUBBLES O² MANAGER\nProduction report\n\n$lines\n\nDeveloper: Mahmoud Falalu")
                             context.startActivity(Intent.createChooser(send,"Share report"))
                         },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Share,null); Text("Share production summary") } }
-                        item { OutlinedButton(onClick={ csvExportLauncher.launch("bubbles-production-" + System.currentTimeMillis() + ".csv") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart,null); Spacer(Modifier.width(8.dp)); Text("Export production CSV") } }
-                        item { OutlinedButton(onClick={ pdfExportLauncher.launch("bubbles-production-" + System.currentTimeMillis() + ".pdf") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf,null); Spacer(Modifier.width(8.dp)); Text("Export production PDF") } }
+                        item { OutlinedButton(onClick={ csvExportLauncher.launch("bubbles-production-report-" + System.currentTimeMillis() + ".csv") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart,null); Spacer(Modifier.width(8.dp)); Text("Export production CSV") } }
+                        item { OutlinedButton(onClick={ pdfExportLauncher.launch("bubbles-production-report-" + System.currentTimeMillis() + ".pdf") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf,null); Spacer(Modifier.width(8.dp)); Text("Export production PDF") } }
+                        item { OutlinedButton(onClick={
+                            if (!reportAllDates && (reportStartMillis==null || reportEndMillis==null || reportEndMillis<=reportStartMillis)) {
+                                android.widget.Toast.makeText(context,"Enter a valid date range first",android.widget.Toast.LENGTH_SHORT).show()
+                            } else scope.launch {
+                                runCatching {
+                                    val file=AdvancedTools.createProductionPdfFile(context,reportProductions,reportNotes)
+                                    val contentUri=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",file)
+                                    val send=Intent(Intent.ACTION_SEND).setType("application/pdf")
+                                        .putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report")
+                                        .putExtra(Intent.EXTRA_TEXT,"Bubbles O² production report • ${if(reportAllDates) "All records" else "$reportStartDate to $reportEndDate"}")
+                                        .putExtra(Intent.EXTRA_STREAM,contentUri)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    context.startActivity(Intent.createChooser(send,"Share production PDF"))
+                                }.onFailure { android.widget.Toast.makeText(context,"Unable to share PDF: ${it.message}",android.widget.Toast.LENGTH_LONG).show() }
+                            }
+                        },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Share,null); Spacer(Modifier.width(8.dp)); Text("Share production PDF with notes") } }
                     }
                 }
             }
