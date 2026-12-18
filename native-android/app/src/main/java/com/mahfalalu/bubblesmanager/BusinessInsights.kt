@@ -182,3 +182,48 @@ fun forecastNextProductionDay(
     )
 }
 
+data class ProductionQualityAlert(
+    val bottleSize: String,
+    val currentDamageRatePercent: Double,
+    val historicalMedianPercent: Double,
+    val message: String
+)
+
+/**
+ * Robust outlier check on the latest production record for a bottle size.
+ * Requires at least 8 prior comparable records and 50 bottles in the latest record
+ * to avoid reacting to tiny samples. It flags for review; it does not diagnose a cause.
+ */
+fun detectProductionQualityAlert(productions: List<Production>): ProductionQualityAlert? {
+    val latest = productions.maxByOrNull { it.date } ?: return null
+    if (latest.bottles < 50) return null
+    val history = productions.asSequence()
+        .filter { it.size.equals(latest.size, ignoreCase = true) && it.id != latest.id && it.date < latest.date }
+        .sortedByDescending { it.date }
+        .take(20)
+        .toList()
+    if (history.size < 8) return null
+
+    fun damageRate(row: Production): Double =
+        row.damaged.coerceIn(0, row.bottles.coerceAtLeast(0)) * 100.0 / row.bottles.coerceAtLeast(1)
+
+    val rates = history.map(::damageRate).sorted()
+    fun median(values: List<Double>): Double =
+        if (values.size % 2 == 0) (values[values.size / 2 - 1] + values[values.size / 2]) / 2.0
+        else values[values.size / 2]
+
+    val baseline = median(rates)
+    val deviations = rates.map { kotlin.math.abs(it - baseline) }.sorted()
+    val mad = median(deviations)
+    val current = damageRate(latest)
+    val threshold = baseline + maxOf(2.0, mad * 3.0, baseline * 0.75)
+    if (current <= threshold) return null
+
+    return ProductionQualityAlert(
+        bottleSize = latest.size,
+        currentDamageRatePercent = current,
+        historicalMedianPercent = baseline,
+        message = "Recent ${latest.size} production has a ${"%.1f".format(current)}% damage rate, above its historical baseline of ${"%.1f".format(baseline)}%. Review the recorded causes and equipment before the next run."
+    )
+}
+
