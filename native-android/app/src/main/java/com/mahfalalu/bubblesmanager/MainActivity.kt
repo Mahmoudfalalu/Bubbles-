@@ -37,6 +37,15 @@ import java.util.*
 data class Production(@PrimaryKey(autoGenerate = true) val id: Long = 0, val date: Long, val size: String, val bottles: Int, val damaged: Int, val durationMinutes: Long, val note: String = "")
 @Entity(tableName = "todos")
 data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val done: Boolean = false, val dueAt: Long? = null)
+@Entity(tableName = "materials")
+data class MaterialStock(@PrimaryKey val name: String, val opening: Int = 0, val received: Int = 0, val used: Int = 0)
+@Entity(tableName = "finance")
+data class FinanceEntry(@PrimaryKey(autoGenerate = true) val id: Long = 0, val kind: String, val category: String, val amount: Double, val memo: String, val createdAt: Long)
+@Entity(tableName = "staff")
+data class StaffMember(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val role: String, val phone: String = "", val active: Boolean = true)
+@Entity(tableName = "inventory")
+data class InventoryEntry(@PrimaryKey(autoGenerate = true) val id: Long = 0, val bottleSize: String, val quantity: Int, val kind: String, val memo: String, val createdAt: Long)
+
 @Entity(tableName = "events")
 data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val details: String, val startsAt: Long, val endsAt: Long)
 
@@ -49,14 +58,26 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("DELETE FROM todos WHERE id = :id") suspend fun deleteTodo(id: Long)
     @Query("SELECT * FROM events ORDER BY startsAt ASC") fun events(): kotlinx.coroutines.flow.Flow<List<BusinessEvent>>
     @Insert suspend fun addEvent(row: BusinessEvent)
+    @Query("DELETE FROM production WHERE id = :id") suspend fun deleteProduction(id: Long)
+    @Query("UPDATE production SET bottles=:bottles, damaged=:damaged, size=:size, note=:note WHERE id=:id") suspend fun updateProduction(id:Long,bottles:Int,damaged:Int,size:String,note:String)
+    @Query("SELECT * FROM materials ORDER BY name") fun materials(): kotlinx.coroutines.flow.Flow<List<MaterialStock>>
+    @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveMaterial(row:MaterialStock)
+    @Query("SELECT * FROM finance ORDER BY createdAt DESC") fun finance(): kotlinx.coroutines.flow.Flow<List<FinanceEntry>>
+    @Insert suspend fun addFinance(row:FinanceEntry)
+    @Query("SELECT * FROM staff ORDER BY active DESC, name") fun staff(): kotlinx.coroutines.flow.Flow<List<StaffMember>>
+    @Insert suspend fun addStaff(row:StaffMember)
+    @Query("UPDATE staff SET active=:active WHERE id=:id") suspend fun setStaffActive(id:Long,active:Boolean)
+    @Query("DELETE FROM staff WHERE id=:id") suspend fun deleteStaff(id:Long)
+    @Query("SELECT * FROM inventory ORDER BY createdAt DESC") fun inventory(): kotlinx.coroutines.flow.Flow<List<InventoryEntry>>
+    @Insert suspend fun addInventory(row:InventoryEntry)
 }
-@Database(entities = [Production::class, Todo::class, BusinessEvent::class], version = 1, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessEvent::class, MaterialStock::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 2, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
         @Volatile private var INSTANCE: BubblesDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").fallbackToDestructiveMigration().build().also { INSTANCE = it }
         }
     }
 }
