@@ -54,6 +54,10 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
 @Dao interface BusinessDao {
     @Query("SELECT * FROM production ORDER BY date DESC") fun production(): kotlinx.coroutines.flow.Flow<List<Production>>
     @Insert suspend fun addProduction(row: Production)
+    @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>) {
+        addProduction(row)
+        updatedMaterials.forEach { saveMaterial(it) }
+    }
     @Query("SELECT * FROM todos ORDER BY done ASC, id DESC") fun todos(): kotlinx.coroutines.flow.Flow<List<Todo>>
     @Insert suspend fun addTodo(row: Todo)
     @Query("UPDATE todos SET done = :done WHERE id = :id") suspend fun setTodo(id: Long, done: Boolean)
@@ -143,6 +147,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var materialOpening by remember { mutableStateOf("0") }
     var materialReceived by remember { mutableStateOf("0") }
     var materialUsed by remember { mutableStateOf("0") }
+    var productionConsumption by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var financeKind by remember { mutableStateOf("Expense") }
     var financeCategory by remember { mutableStateOf("") }
     var financeAmount by remember { mutableStateOf("") }
@@ -408,9 +413,25 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 Text(formatDuration(elapsed), style = MaterialTheme.typography.displaySmall, color = Navy)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = { if (runningSince == null) runningSince = System.currentTimeMillis() }) { Icon(Icons.Default.PlayArrow, null); Text("Start") }
-                                    OutlinedButton(onClick = { if (runningSince != null) { runningSince = null; scope.launch { dao.addProduction(Production(date=System.currentTimeMillis(), size=size, bottles=bottleCount.toIntOrNull() ?: 0, damaged=damaged.toIntOrNull() ?: 0, durationMinutes=elapsed/60)); elapsed=0; bottleCount="0"; damaged="0" } } }) { Icon(Icons.Default.Stop, null); Text("Stop & save") }
+                                    OutlinedButton(onClick={
+                                        val produced=bottleCount.toIntOrNull() ?: 0
+                                        val damagedCount=damaged.toIntOrNull() ?: 0
+                                        val requested=materials.associate { it.name to (productionConsumption[it.name]?.toIntOrNull() ?: 0) }
+                                        val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used) }
+                                        if (runningSince != null && produced > 0 && damagedCount in 0..produced && insufficient == null) {
+                                            val record=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=damagedCount,durationMinutes=elapsed/60)
+                                            val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
+                                            scope.launch { dao.recordProductionAndConsume(record,updated); runningSince=null; elapsed=0; bottleCount="0"; damaged="0"; productionConsumption=emptyMap() }
+                                        } else if (insufficient != null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
+                                        else android.widget.Toast.makeText(context,"Enter a valid production quantity and damage count",android.widget.Toast.LENGTH_SHORT).show()
+                                    }) { Icon(Icons.Default.Stop, null); Text("Stop & save") }
                                 }
                                 Text("Session duration is saved with the production record.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                if (materials.isNotEmpty()) {
+                                    Divider()
+                                    Text("Materials consumed in this session", fontWeight = FontWeight.SemiBold)
+                                    MaterialConsumptionFields(materials, productionConsumption) { name, value -> productionConsumption = productionConsumption + (name to value) }
+                                }
                             } }
                         }
                         item { Text("Record production manually", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
@@ -430,7 +451,22 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 NumberField("Additional loose bottles", bottleCount) { bottleCount=it }
                                 Text("Calculated total: " + (((packCount.toIntOrNull() ?: 0) * selectedPackSize) + (bottleCount.toIntOrNull() ?: 0)) + " bottles", color = Teal, fontWeight = FontWeight.Bold)
                                 NumberField("Damaged bottles", damaged) { damaged=it }
-                                Button(onClick = { val n=(packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0); val d=damaged.toIntOrNull() ?: 0; if(n>0 && d<=n) scope.launch { dao.addProduction(Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)); bottleCount="0";packCount="0";damaged="0" } }, modifier=Modifier.fillMaxWidth(), enabled=((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))>0 && (damaged.toIntOrNull() ?: 0) <= ((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))) { Text("Save production record") }
+                                if (materials.isNotEmpty()) {
+                                    Divider()
+                                    Text("Materials consumed for this batch", fontWeight = FontWeight.SemiBold)
+                                    MaterialConsumptionFields(materials, productionConsumption) { name, value -> productionConsumption = productionConsumption + (name to value) }
+                                }
+                                Button(onClick = {
+                                    val n=(packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0)
+                                    val d=damaged.toIntOrNull() ?: 0
+                                    val requested=materials.associate { it.name to (productionConsumption[it.name]?.toIntOrNull() ?: 0) }
+                                    val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used) }
+                                    if(n>0 && d in 0..n && insufficient==null) {
+                                        val record=Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)
+                                        val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
+                                        scope.launch { dao.recordProductionAndConsume(record,updated); bottleCount="0";packCount="0";damaged="0";productionConsumption=emptyMap() }
+                                    } else if(insufficient!=null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
+                                }, modifier=Modifier.fillMaxWidth(), enabled=((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))>0 && (damaged.toIntOrNull() ?: 0) <= ((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))) { Text("Save production record") }
                             } }
                         }
                         item { Text("Recent production", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
@@ -535,3 +571,16 @@ private fun formatDuration(seconds:Long):String { val h=seconds/3600;val m=(seco
 private fun parseDateTime(date:String,time:String):Long? = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).apply{isLenient=false}.parse("$date $time")!!.time }.getOrNull()
 
 private fun greetingForNow(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
+
+@Composable private fun MaterialConsumptionFields(
+    materials: List<MaterialStock>,
+    values: Map<String, String>,
+    onValueChange: (String, String) -> Unit
+) {
+    materials.forEach { material ->
+        val balance = material.opening + material.received - material.used
+        NumberField("${material.name} used (available: $balance)", values[material.name] ?: "0") {
+            onValueChange(material.name, it)
+        }
+    }
+}
