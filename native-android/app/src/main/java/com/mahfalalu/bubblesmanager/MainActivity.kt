@@ -251,6 +251,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var inventoryKind by remember { mutableStateOf("Stock adjustment") }
     var inventoryDirection by remember { mutableStateOf("In") }
     var inventoryMemo by remember { mutableStateOf("") }
+    var inventoryQuantityUnit by remember { mutableStateOf("Bottles") }
+    var inventoryPackSize by remember { mutableStateOf(12) }
     var runningSince by remember { mutableStateOf<Long?>(null) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var bottleCount by remember { mutableStateOf("0") }
@@ -759,7 +761,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { Divider(); Text("Finished-product stock",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
                         items(bottleSizes) { bottle ->
                             val balance=inventory.filter { it.bottleSize.equals(bottle,true) }.sumOf { it.quantity }
-                            MetricCard("$bottle finished stock",balance.toString()+" bottles")
+                            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                MetricCard("$bottle finished stock",balance.toString()+" bottles")
+                                if(packOptions.isNotEmpty()) Text(packOptions.sorted().joinToString("  •  ") { pack -> "${balance / pack} full packs of $pack" },color=Color.Gray,style=MaterialTheme.typography.bodySmall)
+                            }
                         }
                         item { Text("Stock movement ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
                         item { Text("Production adds good bottles automatically. Use Stock out to record dispatches, damaged finished products or other removals. Choose a clear reason so reports can separate damage from dispatch.",color=Color.Gray) }
@@ -768,7 +773,15 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             FilterChip(selected=inventoryKind.equals("Dispatch",true),onClick={inventoryKind="Dispatch";inventoryDirection="Out"},label={Text("Record dispatch")})
                         } }
                         item { OutlinedTextField(inventorySize,{inventorySize=it},label={Text("Bottle size")},modifier=Modifier.fillMaxWidth()) }
-                        item { NumberField("Bottle quantity",inventoryQty){inventoryQty=it} }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected=inventoryQuantityUnit=="Bottles",onClick={inventoryQuantityUnit="Bottles"},label={Text("Bottles")})
+                            FilterChip(selected=inventoryQuantityUnit=="Packs",onClick={inventoryQuantityUnit="Packs"},label={Text("Packs")})
+                        } }
+                        if(inventoryQuantityUnit=="Packs") item { Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            Text("Pack size",color=Color.Gray)
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { packOptions.sorted().forEach { pack -> FilterChip(selected=inventoryPackSize==pack,onClick={inventoryPackSize=pack},label={Text("$pack bottles")}) } }
+                        } }
+                        item { NumberField(if(inventoryQuantityUnit=="Packs") "Number of packs" else "Bottle quantity",inventoryQty){inventoryQty=it} }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected=inventoryDirection=="In",onClick={inventoryDirection="In"},label={Text("Stock in")})
                             FilterChip(selected=inventoryDirection=="Out",onClick={inventoryDirection="Out"},label={Text("Stock out")})
@@ -776,13 +789,15 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { OutlinedTextField(inventoryKind,{inventoryKind=it},label={Text("Movement reason (e.g. Dispatch, Damage, Correction)")},modifier=Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(inventoryMemo,{inventoryMemo=it},label={Text("Reference / note")},modifier=Modifier.fillMaxWidth()) }
                         item { Button(onClick={
-                            val q=inventoryQty.toIntOrNull()?:0
+                            val entered=inventoryQty.toIntOrNull()?:0
+                            val q=if(inventoryQuantityUnit=="Packs") entered*inventoryPackSize else entered
                             val balance=inventory.filter { it.bottleSize.equals(inventorySize,true) }.sumOf { it.quantity }
                             val signed=if(inventoryDirection=="In") q else -q
-                            if(q>0 && inventorySize.isNotBlank() && inventoryKind.isNotBlank() && (signed>=0 || balance+signed>=0)) scope.launch {
-                                dao.addInventory(InventoryEntry(bottleSize=inventorySize,quantity=signed,kind=inventoryKind,memo=inventoryMemo,createdAt=System.currentTimeMillis()))
+                            val unitNote=if(inventoryQuantityUnit=="Packs") "$entered packs × $inventoryPackSize bottles = $q bottles" else "$q bottles"
+                            if(entered>0 && q>0 && inventorySize.isNotBlank() && inventoryKind.isNotBlank() && (signed>=0 || balance+signed>=0)) scope.launch {
+                                dao.addInventory(InventoryEntry(bottleSize=inventorySize,quantity=signed,kind=inventoryKind,memo=listOf(unitNote,inventoryMemo).filter{it.isNotBlank()}.joinToString(" • "),createdAt=System.currentTimeMillis()))
                                 inventoryQty="";inventoryMemo=""
-                            } else if(q>0 && signed<0 && balance+signed<0) android.widget.Toast.makeText(context,"This movement would make finished stock negative",android.widget.Toast.LENGTH_LONG).show()
+                            } else if(entered>0 && signed<0 && balance+signed<0) android.widget.Toast.makeText(context,"This movement would make finished stock negative",android.widget.Toast.LENGTH_LONG).show()
                         },modifier=Modifier.fillMaxWidth()) { Text("Record stock movement") } }
                         items(inventory.take(60)) { e -> Card { Column(Modifier.padding(12.dp)) {
                             Text(e.bottleSize+" • "+(if(e.quantity>0) "+" else "")+e.quantity+" bottles",fontWeight=FontWeight.Bold,color=if(e.quantity>=0) Teal else Color(0xFFB45353))
