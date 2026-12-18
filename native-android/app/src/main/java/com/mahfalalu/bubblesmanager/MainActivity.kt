@@ -302,6 +302,12 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val finance by dao.finance().collectAsState(initial=emptyList())
     val staff by dao.staff().collectAsState(initial=emptyList())
     val inventory by dao.inventory().collectAsState(initial=emptyList())
+    var materialHistorySearch by remember { mutableStateOf("") }
+    var materialHistoryDirection by remember { mutableStateOf("All") }
+    var materialHistoryPeriod by remember { mutableStateOf("All time") }
+    var stockLedgerSearch by remember { mutableStateOf("") }
+    var stockLedgerDirection by remember { mutableStateOf("All") }
+    var stockLedgerPeriod by remember { mutableStateOf("All time") }
     fun movementCutoff(period: String): Long? = when (period) {
         "7 days" -> System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
         "30 days" -> System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
@@ -1456,7 +1462,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     "Material history" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Material movement history",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
                         item { Text("Search by material, movement type, note or production ID. Filter by direction and date range.",color=Color.Gray) }
-                        item { OutlinedTextField(value=materialHistorySearch,onValueChange={materialHistorySearch=it},modifier=Modifier.fillMaxWidth(),label={Text("Search material history")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,trailingIcon={if(materialHistorySearch.isNotBlank())({IconButton(onClick={materialHistorySearch=""}){Icon(Icons.Default.Close,"Clear search")}})else null}) }
+                        item { OutlinedTextField(value=materialHistorySearch,onValueChange={materialHistorySearch=it},modifier=Modifier.fillMaxWidth(),label={Text("Search material history")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,trailingIcon={if(materialHistorySearch.isNotBlank()) IconButton(onClick={materialHistorySearch=""}){Icon(Icons.Default.Close,"Clear search")} }) }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All","In","Out").forEach { v -> FilterChip(selected=materialHistoryDirection==v,onClick={materialHistoryDirection=v},label={Text(v)}) } } }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All time","7 days","30 days").forEach { v -> FilterChip(selected=materialHistoryPeriod==v,onClick={materialHistoryPeriod=v},label={Text(v)}) } } }
                         item { DashboardMetricPair("Materials",materials.size.toString(),"Matching movements",filteredMaterialMovements.size.toString(),Icons.Default.Inventory,Icons.Default.History) }
@@ -1466,7 +1472,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     "Stock ledger" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Finished-goods stock ledger",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
                         item { Text("Search movements and filter by stock direction and date range.",color=Color.Gray) }
-                        item { OutlinedTextField(value=stockLedgerSearch,onValueChange={stockLedgerSearch=it},modifier=Modifier.fillMaxWidth(),label={Text("Search stock ledger")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,trailingIcon={if(stockLedgerSearch.isNotBlank())({IconButton(onClick={stockLedgerSearch=""}){Icon(Icons.Default.Close,"Clear search")}})else null}) }
+                        item { OutlinedTextField(value=stockLedgerSearch,onValueChange={stockLedgerSearch=it},modifier=Modifier.fillMaxWidth(),label={Text("Search stock ledger")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,trailingIcon={if(stockLedgerSearch.isNotBlank()) IconButton(onClick={stockLedgerSearch=""}){Icon(Icons.Default.Close,"Clear search")} }) }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All","In","Out").forEach { v -> FilterChip(selected=stockLedgerDirection==v,onClick={stockLedgerDirection=v},label={Text(v)}) } } }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) { listOf("All time","7 days","30 days").forEach { v -> FilterChip(selected=stockLedgerPeriod==v,onClick={stockLedgerPeriod=v},label={Text(v)}) } } }
                         item { DashboardMetricPair("Matching movements",filteredStockLedger.size.toString(),"Current balance",inventory.sumOf{it.quantity}.toString()+" bottles",Icons.Default.ReceiptLong,Icons.Default.Inventory) }
