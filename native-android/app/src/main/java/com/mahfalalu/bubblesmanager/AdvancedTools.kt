@@ -113,10 +113,10 @@ object AdvancedTools {
                     addFile(it, "files/notes/" + it.relativeTo(notesDir).invariantSeparatorsPath)
                 }
                 zip.putNextEntry(ZipEntry("BACKUP_INFO.txt"))
-                zip.write(("Bubbles O² Production Manager backup\\nCreated: " +
+                zip.write(("Bubbles O² Production Manager backup\nCreated: " +
                     java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
-                    "\\nIncludes: Room database, app shared preferences, and note photo attachments.\\n" +
-                    "This archive is not encrypted. Keep it in a private, trusted location.\\n").toByteArray(Charsets.UTF_8))
+                    "\\nIncludes: Room database, app shared preferences, and note photo attachments.\n" +
+                    "This archive is not encrypted. Keep it in a private, trusted location.\n").toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
         } ?: error("Unable to open the selected backup destination")
