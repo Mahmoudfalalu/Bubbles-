@@ -212,13 +212,6 @@ abstract class BubblesDb : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_production_audit_changedAt ON production_audit(changedAt)")
             }
         }
-        val MIGRATION_8_9 = object : Migration(8, 9) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("CREATE TABLE IF NOT EXISTS production_audit (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, productionId INTEGER NOT NULL, action TEXT NOT NULL, beforeSnapshot TEXT NOT NULL, afterSnapshot TEXT NOT NULL, changedAt INTEGER NOT NULL, actor TEXT NOT NULL)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_production_audit_productionId ON production_audit(productionId)")
-                db.execSQL("CREATE INDEX IF NOT EXISTS index_production_audit_changedAt ON production_audit(changedAt)")
-            }
-        }
         @Volatile private var INSTANCE: BubblesDb? = null
         fun closeInstance() = synchronized(this) { INSTANCE?.close(); INSTANCE = null }
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
