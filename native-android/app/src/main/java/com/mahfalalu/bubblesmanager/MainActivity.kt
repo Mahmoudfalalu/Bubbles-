@@ -170,7 +170,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 .onSuccess {
                     android.widget.Toast.makeText(context, "Backup restored. Reopening app…", android.widget.Toast.LENGTH_LONG).show()
                     val restart = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                    if (restart != null) { restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); context.startActivity(restart) }
+                    if (restart != null) { restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); context.startActivity(restart); android.os.Process.killProcess(android.os.Process.myPid()) }
                 }
                 .onFailure { android.widget.Toast.makeText(context, "Restore failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
