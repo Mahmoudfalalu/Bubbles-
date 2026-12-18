@@ -85,7 +85,7 @@ fun productionDecisionPrompts(insights: ProductionInsights): List<String> = buil
     insights.stockBalances.filterValues { it <= 0 }.keys.forEach {
         add("$it has no recorded balance. Verify stock before the next production run.")
     }
-    insights.lowStockMaterials.filter { insights.stockBalances[it] ?: 0 > 0 }.forEach { name ->
+    insights.lowStockMaterials.filter { (insights.stockBalances[it] ?: 0) > 0 }.forEach { name ->
         add("$name is at or below its manager-set reorder level. Plan replenishment before the next production run.")
     }
     if (insights.targetAchievementPercent != null && insights.targetAchievementPercent < 100.0) {
