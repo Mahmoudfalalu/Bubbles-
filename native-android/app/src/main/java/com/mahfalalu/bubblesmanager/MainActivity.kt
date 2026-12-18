@@ -205,10 +205,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val noteImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             runCatching {
-                val folder = java.io.File(context.filesDir, "notes").apply { mkdirs() }
-                val target = java.io.File(folder, "note-${System.currentTimeMillis()}.img")
-                context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { output -> input.copyTo(output) } } ?: error("Cannot read selected image")
-                noteAttachment = target.absolutePath
+                noteAttachment = AdvancedTools.saveNoteImage(context, uri)
             }.onFailure { android.widget.Toast.makeText(context, "Image attachment failed: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
         }
     }
