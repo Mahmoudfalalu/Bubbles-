@@ -253,3 +253,69 @@ fun estimateMaterialRunway(materials: List<MaterialStock>, movements: List<Mater
         MaterialRunway(material.name, material.unit, balance, dailyAverage, balance / dailyAverage, usage.size)
     }.sortedBy { it.estimatedDaysRemaining }
 }
+
+/** Material efficiency uses only consumption/waste movements linked to active production rows. */
+data class MaterialEfficiency(
+    val materialName: String, val consumed: Int, val recordedWaste: Int,
+    val goodBottles: Int, val usagePerGoodBottle: Double?, val wasteSharePercent: Double?
+)
+
+fun calculateMaterialEfficiency(productions: List<Production>, movements: List<MaterialMovement>): List<MaterialEfficiency> {
+    val active = productions.filter { it.deletedAt == null }.associateBy { it.id }
+    return movements.filter { it.productionId != null && it.productionId in active }
+        .groupBy { it.materialName.lowercase() }.mapNotNull { (_, rows) ->
+            val good = rows.mapNotNull { it.productionId?.let(active::get) }.distinctBy { it.id }
+                .sumOf { (it.bottles - it.damaged).coerceAtLeast(0) }
+            val consumed = rows.filter { it.quantityDelta < 0 && (it.movementType.contains("consumption", true) || it.movementType.contains("usage", true)) }.sumOf { -it.quantityDelta }
+            val waste = rows.filter { it.quantityDelta < 0 && (it.movementType.contains("waste", true) || it.movementType.contains("damage", true)) }.sumOf { -it.quantityDelta }
+            if (consumed == 0 && waste == 0) return@mapNotNull null
+            MaterialEfficiency(rows.first().materialName, consumed, waste, good,
+                if (good == 0) null else consumed.toDouble() / good,
+                if (consumed + waste == 0) null else waste * 100.0 / (consumed + waste))
+        }.sortedByDescending { it.recordedWaste }
+}
+
+/** Session gaps are observable gaps between records, not proof of machine downtime. */
+data class ThroughputAnalysis(
+    val goodBottles: Int, val recordedRunMinutes: Long, val bottlesPerRunHour: Double?,
+    val sessionCount: Int, val averageSessionMinutes: Double,
+    val observedGapMinutes: Long, val longestObservedGapMinutes: Long
+)
+
+fun analyzeThroughput(productions: List<Production>): ThroughputAnalysis {
+    val rows = productions.filter { it.deletedAt == null }.sortedBy { it.date }
+    val good = rows.sumOf { (it.bottles - it.damaged).coerceAtLeast(0) }
+    val runMinutes = rows.sumOf { it.durationMinutes.coerceAtLeast(0L) }
+    val gaps = rows.zipWithNext().mapNotNull { (a, b) ->
+        (((b.date - a.date) / 60_000L) - a.durationMinutes.coerceAtLeast(0L)).takeIf { it > 0L }
+    }
+    return ThroughputAnalysis(good, runMinutes, if (runMinutes == 0L) null else good * 60.0 / runMinutes,
+        rows.size, if (rows.isEmpty()) 0.0 else runMinutes.toDouble() / rows.size,
+        gaps.sum(), gaps.maxOrNull() ?: 0L)
+}
+
+data class ReplenishmentRecommendation(
+    val materialName: String, val currentBalance: Int, val averageDailyUsage: Double,
+    val estimatedDaysRemaining: Double, val suggestedOrderQuantity: Int,
+    val reorderWithinDays: Int, val reason: String
+)
+
+/** Lead-time plus safety-stock recommendation; never changes inventory or places an order. */
+fun recommendMaterialReplenishment(
+    materials: List<MaterialStock>, movements: List<MaterialMovement>,
+    leadTimeDays: Int = 7, safetyDays: Int = 7,
+    nowMillis: Long = System.currentTimeMillis()
+): List<ReplenishmentRecommendation> {
+    val runway = estimateMaterialRunway(materials, movements, nowMillis).associateBy { it.materialName.lowercase() }
+    return materials.mapNotNull { material ->
+        val usage = runway[material.name.lowercase()] ?: return@mapNotNull null
+        val lead = leadTimeDays.coerceAtLeast(0)
+        val safety = safetyDays.coerceAtLeast(0)
+        val desired = kotlin.math.ceil(usage.averageDailyUsage * (lead + safety)).toInt()
+        val order = (desired - usage.currentBalance).coerceAtLeast(0)
+        if (order == 0 && usage.estimatedDaysRemaining > lead) return@mapNotNull null
+        ReplenishmentRecommendation(material.name, usage.currentBalance, usage.averageDailyUsage,
+            usage.estimatedDaysRemaining, order, lead,
+            "Based on recorded 28-day usage, $lead-day lead time and $safety safety days. Manager approval required.")
+    }.sortedBy { it.estimatedDaysRemaining }
+}
