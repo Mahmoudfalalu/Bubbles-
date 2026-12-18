@@ -490,7 +490,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.AutoGraph, contentDescription = null, tint = Teal)
+                                        Icon(Icons.Default.Insights, contentDescription = null, tint = Teal)
                                         Spacer(Modifier.width(8.dp))
                                         Text("Production forecast", color = Navy, fontWeight = FontWeight.Bold)
                                     }
