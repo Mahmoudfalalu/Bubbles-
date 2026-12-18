@@ -125,6 +125,7 @@ abstract class BubblesDb : RoomDatabase() {
             }
         }
         @Volatile private var INSTANCE: BubblesDb? = null
+        fun closeInstance() = synchronized(this) { INSTANCE?.close(); INSTANCE = null }
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
         }
@@ -162,6 +163,18 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var editProductionNote by remember { mutableStateOf("") }
     val productions by dao.production().collectAsState(initial = emptyList())
     val deletedProductions by dao.deletedProduction().collectAsState(initial = emptyList())
+    var confirmRestoreBackup by remember { mutableStateOf(false) }
+    val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { AdvancedTools.restoreFullBackup(context, uri) }
+                .onSuccess {
+                    android.widget.Toast.makeText(context, "Backup restored. Reopening app…", android.widget.Toast.LENGTH_LONG).show()
+                    val restart = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                    if (restart != null) { restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK); context.startActivity(restart) }
+                }
+                .onFailure { android.widget.Toast.makeText(context, "Restore failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val fullBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch {
             runCatching { AdvancedTools.exportFullBackup(context, uri) }
@@ -524,6 +537,9 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             OutlinedButton(onClick={fullBackupLauncher.launch("bubbles-o2-backup-" + System.currentTimeMillis() + ".zip")},modifier=Modifier.fillMaxWidth()) {
                                 Icon(Icons.Default.Backup,null); Spacer(Modifier.width(8.dp)); Text("Export full backup")
                             }
+                            OutlinedButton(onClick={confirmRestoreBackup = true}, modifier=Modifier.fillMaxWidth()) {
+                                Icon(Icons.Default.Restore,null); Spacer(Modifier.width(8.dp)); Text("Restore full backup")
+                            }
                         }
                         item {
                             Divider()
@@ -818,7 +834,16 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
 @Composable private fun MetricCard(label:String,value:String) { Card(shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f),color=Color.Gray);Text(value,color=Navy,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) } } }
 @Composable private fun NumberField(label:String,value:String,onChange:(String)->Unit) { OutlinedTextField(value,onChange,label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),singleLine=true) }
 @Composable private fun TodoRow(todo:Todo,onToggle:()->Unit,onDelete:()->Unit) { Card(shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) { Checkbox(todo.done,{onToggle()});Text(todo.title,Modifier.weight(1f),color=if(todo.done) Color.Gray else Navy);IconButton(onClick=onDelete){Icon(Icons.Default.Delete,null,tint=Color.Gray)} } } }
-@Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } } }
+@Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } }     if (confirmRestoreBackup) {
+        AlertDialog(
+            onDismissRequest = { confirmRestoreBackup = false },
+            title = { Text("Replace current business data?") },
+            text = { Text("Restoring replaces the current database, app settings and note photos with the selected backup. Export a fresh backup first if you may need the current records.") },
+            confirmButton = { TextButton(onClick = { confirmRestoreBackup = false; restoreBackupLauncher.launch(arrayOf("application/zip")) }) { Text("Choose backup") } },
+            dismissButton = { TextButton(onClick = { confirmRestoreBackup = false }) { Text("Cancel") } }
+        )
+    }
+}
 private fun formatDuration(seconds:Long):String { val h=seconds/3600;val m=(seconds%3600)/60;val s=seconds%60;return "%02d:%02d:%02d".format(h,m,s) }
 private fun parseDateTime(date:String,time:String):Long? = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).apply{isLenient=false}.parse("$date $time")!!.time }.getOrNull()
 
