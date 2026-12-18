@@ -804,10 +804,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                                     val capsUsed = productionRows.sumOf { it.bottles }
                                                     val filmUsed = productionRows.sumOf { (it.bottles + 11) / 12 }
                                                     val materialRows = listOf(
-                                                        MaterialStock("DEMO • Caps", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs"),
-                                                        MaterialStock("DEMO • Labels", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs"),
-                                                        MaterialStock("DEMO • Bottle preforms", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs"),
-                                                        MaterialStock("DEMO • Shrink film", opening = filmUsed + 100, received = 50, used = filmUsed, unit = "packs")
+                                                        MaterialStock("DEMO • Caps", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs", minimumStock = 18000),
+                                                        MaterialStock("DEMO • Labels", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs", minimumStock = 18000),
+                                                        MaterialStock("DEMO • Bottle preforms", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs", minimumStock = 18000),
+                                                        MaterialStock("DEMO • Shrink film", opening = filmUsed + 100, received = 50, used = filmUsed, unit = "packs", minimumStock = 180)
                                                     )
                                                     materialRows.forEach { material ->
                                                         val received = if (material.name == "DEMO • Shrink film") 50 else 10000
