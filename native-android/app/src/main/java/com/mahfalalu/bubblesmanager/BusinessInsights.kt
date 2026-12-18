@@ -226,4 +226,25 @@ fun detectProductionQualityAlert(productions: List<Production>): ProductionQuali
         message = "Recent ${latest.size} production has a ${"%.1f".format(current)}% damage rate, above its historical baseline of ${"%.1f".format(baseline)}%. Review the recorded causes and equipment before the next run."
     )
 }
+/** Estimated material runway from recorded consumption movements, not a stock guarantee. */
+data class MaterialRunway(val materialName: String, val unit: String, val currentBalance: Int, val averageDailyUsage: Double, val estimatedDaysRemaining: Double, val usageEvents: Int)
 
+/** Uses negative usage/consumption movements only; opening, received, damage and waste are excluded. */
+fun estimateMaterialRunway(materials: List<MaterialStock>, movements: List<MaterialMovement>, nowMillis: Long = System.currentTimeMillis()): List<MaterialRunway> {
+    val today = Calendar.getInstance().apply { timeInMillis = nowMillis; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+    val start = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -27) }.timeInMillis
+    val end = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+    return materials.mapNotNull { material ->
+        val usage = movements.filter { movement ->
+            movement.materialName.equals(material.name, ignoreCase = true) && movement.quantityDelta < 0 &&
+                (movement.movementType.contains("consumption", true) || movement.movementType.contains("usage", true)) &&
+                movement.createdAt >= start && movement.createdAt < end
+        }
+        val usageDays = usage.map { movement -> Calendar.getInstance().apply { timeInMillis = movement.createdAt; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis }.distinct().size
+        if (usage.size < 3 || usageDays < 2) return@mapNotNull null
+        val dailyAverage = usage.sumOf { -it.quantityDelta }.toDouble() / 28.0
+        if (dailyAverage <= 0.0) return@mapNotNull null
+        val balance = (material.opening + material.received - material.used - material.damaged).coerceAtLeast(0)
+        MaterialRunway(material.name, material.unit, balance, dailyAverage, balance / dailyAverage, usage.size)
+    }.sortedBy { it.estimatedDaysRemaining }
+}
