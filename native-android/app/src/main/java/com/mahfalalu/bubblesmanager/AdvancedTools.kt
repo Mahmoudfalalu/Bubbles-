@@ -39,28 +39,45 @@ object AdvancedTools {
         val mime = context.contentResolver.getType(uri) ?: error("Unable to identify the selected file type")
         require(mime.startsWith("image/")) { "Please select an image file" }
         val directory = java.io.File(context.filesDir, "notes").apply { mkdirs() }
-        val extension = when (mime.lowercase()) {
-            "image/png" -> "png"
-            "image/webp" -> "webp"
-            "image/gif" -> "gif"
-            else -> "jpg"
-        }
-        val destination = java.io.File(directory, "note-" + java.util.UUID.randomUUID() + "." + extension)
+        val destination = java.io.File(directory, "note-" + java.util.UUID.randomUUID() + ".jpg")
         try {
+            // Limit compressed source bytes before decoding to avoid unbounded memory use.
+            val source = java.io.ByteArrayOutputStream()
             context.contentResolver.openInputStream(uri)?.use { input ->
-                destination.outputStream().use { output ->
-                    val buffer = ByteArray(8192)
-                    var total = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= 12L * 1024L * 1024L) { "Image is larger than 12 MB" }
-                        output.write(buffer, 0, count)
-                    }
+                val buffer = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 12L * 1024L * 1024L) { "Image is larger than 12 MB" }
+                    source.write(buffer, 0, count)
                 }
             } ?: error("Unable to read the selected image")
-            require(destination.length() > 0L) { "The selected image is empty" }
+            val bytes = source.toByteArray()
+            require(bytes.isNotEmpty()) { "The selected image is empty" }
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) { "The selected file is not a supported image" }
+            var sample = 1
+            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+            }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                ?: error("Unable to decode the selected image")
+            try {
+                destination.outputStream().use { output ->
+                    require(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 84, output)) {
+                        "Unable to compress the selected image"
+                    }
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            require(destination.length() > 0L) { "The optimized image could not be saved" }
             destination.absolutePath
         } catch (failure: Throwable) {
             destination.delete()
