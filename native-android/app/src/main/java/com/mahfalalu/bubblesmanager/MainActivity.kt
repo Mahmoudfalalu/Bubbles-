@@ -252,6 +252,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var showProfileSetup by remember { mutableStateOf(managerName.isBlank()) }
     var showProfileEditor by remember { mutableStateOf(false) }
     var editingProduction by remember { mutableStateOf<Production?>(null) }
+    var correctionHistory by remember { mutableStateOf<List<ProductionAudit>?>(null) }
     var productionUsageDialog by remember { mutableStateOf<Pair<Production, List<MaterialMovement>>?>(null) }
     var editBottleSize by remember { mutableStateOf("") }
     var editBottleTotal by remember { mutableStateOf("") }
@@ -451,6 +452,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 title = { Text("Edit production record") },
                 text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Finished-stock balances are corrected automatically. If this record has linked material consumption, bottle size and quantity are locked to protect the material ledger; you can still edit its note.", style=MaterialTheme.typography.bodySmall, color=Color.Gray)
+                    TextButton(onClick={ scope.launch { correctionHistory = runCatching { dao.productionAudit(record.id) }.getOrDefault(emptyList()) } }) { Text("View correction history") }
                     OutlinedTextField(editBottleSize,{editBottleSize=it},label={Text("Bottle size")},singleLine=true)
                     OutlinedTextField(editBottleTotal,{editBottleTotal=it.filter(Char::isDigit)},label={Text("Total bottles")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
                     OutlinedTextField(editDamagedTotal,{editDamagedTotal=it.filter(Char::isDigit)},label={Text("Damaged bottles")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
@@ -489,6 +491,28 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     }
                 },enabled=editBottleSize.isNotBlank() && (editBottleTotal.toIntOrNull() ?: 0)>0 && (editDamagedTotal.toIntOrNull() ?: -1)>=0 && (editDamagedTotal.toIntOrNull() ?: Int.MAX_VALUE)<=(editBottleTotal.toIntOrNull() ?: 0)) { Text("Save changes") } },
                 dismissButton={ TextButton(onClick={editingProduction=null}) { Text("Cancel") } }
+            )
+        }
+        if (correctionHistory != null) {
+            AlertDialog(
+                onDismissRequest = { correctionHistory = null },
+                title = { Text("Correction history") },
+                text = {
+                    if (correctionHistory!!.isEmpty()) Text("No corrections have been recorded for this production entry.")
+                    else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        correctionHistory!!.forEach { audit ->
+                            Card {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(dateFmt.format(Date(audit.changedAt)), style=MaterialTheme.typography.labelMedium, fontWeight=FontWeight.Bold)
+                                    Text("Changed by: ${audit.actor}", style=MaterialTheme.typography.bodySmall)
+                                    Text("Before: ${audit.beforeSnapshot}", style=MaterialTheme.typography.bodySmall)
+                                    Text("After: ${audit.afterSnapshot}", style=MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick={ correctionHistory = null }) { Text("Close") } }
             )
         }
         Scaffold(containerColor = Canvas, bottomBar = {
