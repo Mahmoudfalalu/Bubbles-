@@ -112,7 +112,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     }
     @Query("SELECT * FROM materials ORDER BY name") fun materials(): kotlinx.coroutines.flow.Flow<List<MaterialStock>>
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveMaterial(row:MaterialStock)
-    @Query("SELECT * FROM material_movements ORDER BY createdAt DESC LIMIT 100") fun materialMovements(): kotlinx.coroutines.flow.Flow<List<MaterialMovement>>
+    @Query("SELECT * FROM material_movements ORDER BY createdAt DESC") fun materialMovements(): kotlinx.coroutines.flow.Flow<List<MaterialMovement>>
     @Query("SELECT * FROM material_movements WHERE (:startAt IS NULL OR createdAt >= :startAt) AND (:endAt IS NULL OR createdAt < :endAt) ORDER BY createdAt ASC")
     suspend fun materialMovementsForReport(startAt: Long?, endAt: Long?): List<MaterialMovement>
     @Insert suspend fun addMaterialMovement(row: MaterialMovement)
@@ -127,8 +127,12 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("DELETE FROM production WHERE note LIKE 'DEMO • %'") suspend fun deleteDemoProduction()
     @Query("DELETE FROM materials WHERE name LIKE 'DEMO • %'") suspend fun deleteDemoMaterials()
     @Query("DELETE FROM materials WHERE name = :name") suspend fun deleteMaterial(name:String)
-    @Query("SELECT COUNT(*) FROM materials") suspend fun materialCount():Int
-    @Transaction suspend fun ensureDefaultMaterials(){if(materialCount()==0){saveMaterial(MaterialStock(name="Bottles"));saveMaterial(MaterialStock(name="Caps"));saveMaterial(MaterialStock(name="Stickers"))}}
+    @Query("SELECT COUNT(*) FROM materials WHERE name = :name") suspend fun materialCountByName(name:String):Int
+    @Transaction suspend fun ensureDefaultMaterials(){
+        if(materialCountByName("Bottles")==0)saveMaterial(MaterialStock(name="Bottles",unit="pcs"))
+        if(materialCountByName("Caps")==0)saveMaterial(MaterialStock(name="Caps",unit="pcs"))
+        if(materialCountByName("Stickers")==0)saveMaterial(MaterialStock(name="Stickers",unit="pcs"))
+    }
     @Query("DELETE FROM material_movements WHERE note LIKE 'DEMO • %'") suspend fun deleteDemoMaterialMovements()
     @Query("DELETE FROM finance WHERE memo LIKE 'DEMO • %'") suspend fun deleteDemoFinance()
     @Query("DELETE FROM staff WHERE name LIKE 'DEMO • %'") suspend fun deleteDemoStaff()
@@ -392,7 +396,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var showRemoveDemoConfirm by remember { mutableStateOf(false) }
     val demoDataPresent = productions.any { it.note.startsWith("DEMO •") } || materials.any { it.name.startsWith("DEMO •") } || todos.any { it.title.startsWith("DEMO •") } || notes.any { it.title.startsWith("DEMO •") } || events.any { it.title.startsWith("DEMO •") }
     LaunchedEffect(Unit) { scope.launch { dao.ensureDefaultMaterials() } }
-    BackHandler { when { showMoreMenu -> showMoreMenu=false; showProfileEditor -> showProfileEditor=false; tab!="Home" -> tab="Home"; else -> showExitConfirm=true } }
+    BackHandler(enabled=true) { when { showProfileSetup -> Unit; showMoreMenu -> showMoreMenu=false; showProfileEditor -> showProfileEditor=false; tab!="Home" -> tab="Home"; else -> showExitConfirm=true } }
     LaunchedEffect(runningSince) {
         while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
     }
