@@ -1154,7 +1154,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                     Text("Reports & insights", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Surface(color = Color(0xFFE4F3EA), shape = RoundedCornerShape(50)) {
-                                            Text("LIVE DATA", modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            Text("LOCAL DATA", modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                                 color = Color(0xFF176B45), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                         }
                                         Surface(color = Color(0xFFEAF3F2), shape = RoundedCornerShape(50)) {
