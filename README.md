@@ -26,3 +26,9 @@ Closing stock = opening finished-goods stock + good production - dispatches - sa
 
 ## Developer
 Mahmoud Falalu · mahmudfalalumahfal@gmail.com · https://github.com/Mahmoudfalalu
+
+
+## Automated APK builds
+
+Every push to `main` and every manual workflow dispatch runs the Android debug build.
+When the workflow completes, download `app-debug.apk` from the **Actions → Build Android APK → Artifacts** section of this repository. The first build may take several minutes.
