@@ -133,190 +133,233 @@ object AdvancedTools {
         materials: List<MaterialStock>, materialMovements: List<MaterialMovement>,
         periodLabel: String, allInventory: List<InventoryEntry>
     ) {
-        val doc = PdfDocument()
-        try {
-            val pageWidth = 595
-            val pageHeight = 842
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
-            var pageNumber = 1
-            var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-            var canvas = page.canvas
-            var y = 48f
-            fun nextPageIfNeeded(height: Float = 18f) {
-                if (y + height > pageHeight - 48f) {
-                    doc.finishPage(page)
-                    pageNumber++
-                    page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-                    canvas = page.canvas
-                    y = 48f
-                    paint.textSize = 10f
-                    paint.isFakeBoldText = true
-                    canvas.drawText("BUBBLES O² MANAGER • CONTINUED", 36f, y, paint)
-                    paint.isFakeBoldText = false
-                    y += 24f
-                }
-            }
-            paint.textSize = 18f
-            paint.isFakeBoldText = true
-            canvas.drawText("BUBBLES O² MANAGER", 36f, y, paint)
-            y += 22f
-            paint.textSize = 10f
-            paint.isFakeBoldText = false
-            canvas.drawText("Production report • $periodLabel", 36f, y, paint)
+        val document = PdfDocument()
+        val pageWidth = 595
+        val pageHeight = 842
+        val left = 38f
+        val right = 557f
+        val contentWidth = right - left
+        val ink = android.graphics.Color.BLACK
+        val muted = android.graphics.Color.DKGRAY
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink; textSize = 19f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
+        val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink; textSize = 9f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = 8f }
+        val mutedPaint = Paint(bodyPaint).apply { color = muted; textSize = 7.5f }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.LTGRAY; style = Paint.Style.STROKE; strokeWidth = 0.7f
+        }
+        val headerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(235, 239, 239); style = Paint.Style.FILL
+        }
+        var pageNumber = 0
+        var page: PdfDocument.Page? = null
+        var canvas: android.graphics.Canvas? = null
+        var y = 0f
+        fun startPage() {
+            pageNumber++
+            page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            canvas = page!!.canvas
+            y = 42f
+            canvas!!.drawText("BUBBLES O² PRODUCTION MANAGER", left, y, headingPaint)
+            canvas!!.drawLine(left, y + 9f, right, y + 9f, borderPaint)
+            y += 28f
+        }
+        fun finishPage() {
+            val c = canvas ?: return
+            c.drawLine(left, 810f, right, 810f, borderPaint)
+            c.drawText("Bubbles O² Production Manager • Confidential business report", left, 824f, mutedPaint)
+            val label = "Page " + pageNumber
+            c.drawText(label, right - mutedPaint.measureText(label), 824f, mutedPaint)
+            document.finishPage(page!!)
+            page = null; canvas = null
+        }
+        fun ensureSpace(height: Float) {
+            if (canvas == null) startPage()
+            if (y + height > 790f) { finishPage(); startPage() }
+        }
+        fun section(label: String) {
+            ensureSpace(25f)
+            canvas!!.drawText(label.uppercase(java.util.Locale.getDefault()), left, y, headingPaint)
+            y += 7f
+            canvas!!.drawLine(left, y, right, y, borderPaint)
             y += 14f
-            canvas.drawText("Generated " + java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), 36f, y, paint)
-            y += 24f
-            val total = rows.sumOf { it.bottles }
-            val damaged = rows.sumOf { it.damaged }
-            val good = (total - damaged).coerceAtLeast(0)
-            paint.isFakeBoldText = true
-            canvas.drawText("SUMMARY", 36f, y, paint)
-            paint.isFakeBoldText = false
-            y += 16f
-            canvas.drawText("Records: ${rows.size}   Produced: $total   Good: $good   Damaged: $damaged", 36f, y, paint)
-            y += 24f
-            paint.isFakeBoldText = true
-            canvas.drawText("PRODUCTION RECORDS", 36f, y, paint)
-            paint.isFakeBoldText = false
-            y += 18f
-            if (rows.isEmpty()) { canvas.drawText("No production records in the selected date range.", 36f, y, paint); y += 18f }
-            rows.sortedBy { it.date }.forEach { p ->
-                nextPageIfNeeded(if (p.note.isNotBlank()) 34f else 18f)
-                val line = "${java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(p.date))} | ${p.size} | ${p.bottles} bottles | ${p.damaged} damaged | ${(p.bottles-p.damaged).coerceAtLeast(0)} good | ${p.durationMinutes} min"
-                canvas.drawText(line.take(110), 36f, y, paint)
-                y += 16f
-                if (p.note.isNotBlank()) { nextPageIfNeeded(); canvas.drawText(("Note: " + p.note).take(110), 48f, y, paint); y += 16f }
-            }
-            val periodDamage = periodInventory.filter { it.kind.contains("damage", ignoreCase = true) && it.quantity < 0 }.sumOf { -it.quantity }
-            val periodDispatch = periodInventory.filter { it.kind.contains("dispatch", ignoreCase = true) && it.quantity < 0 }.sumOf { -it.quantity }
-            val income = periodFinance.filter { it.kind.equals("Income", true) }.sumOf { it.amount }
-            val expenses = periodFinance.filter { it.kind.equals("Expense", true) }.sumOf { it.amount }
-            nextPageIfNeeded(130f)
-            y += 6f
-            paint.isFakeBoldText = true
-            canvas.drawText("BUSINESS OPERATIONS • $periodLabel", 36f, y, paint)
-            paint.isFakeBoldText = false
-            y += 17f
-            listOf(
-                "Finished-stock damage recorded: $periodDamage bottles",
-                "Dispatch recorded: $periodDispatch bottles",
-                "Income recorded: " + String.format(java.util.Locale.getDefault(), "%.2f", income),
-                "Expenses recorded: " + String.format(java.util.Locale.getDefault(), "%.2f", expenses),
-                "Net recorded cash movement: " + String.format(java.util.Locale.getDefault(), "%.2f", income - expenses)
-            ).forEach { line -> nextPageIfNeeded(); canvas.drawText(line, 36f, y, paint); y += 15f }
-            nextPageIfNeeded(40f)
-            y += 6f
-            paint.isFakeBoldText = true
-            canvas.drawText("MATERIAL MOVEMENTS • $periodLabel", 36f, y, paint)
-            paint.isFakeBoldText = false
-            y += 17f
-            if (materialMovements.isEmpty()) {
-                canvas.drawText("No material movements recorded in this period.", 36f, y, paint)
-                y += 15f
-            } else {
-                materialMovements.groupBy { it.materialName }.toSortedMap().forEach { (name, movements) ->
-                    val received = movements.filter { it.quantityDelta > 0 }.sumOf { it.quantityDelta }
-                    val used = movements.filter { it.quantityDelta < 0 && (it.movementType.contains("consumption", true) || it.movementType.contains("usage", true)) }.sumOf { -it.quantityDelta }
-                    val waste = movements.filter { it.quantityDelta < 0 && it.movementType.contains("damage", true) }.sumOf { -it.quantityDelta }
-                    nextPageIfNeeded()
-                    canvas.drawText("$name • received: $received • used: $used • damaged/waste: $waste", 36f, y, paint)
-                    y += 15f
+        }
+        fun textLine(value: String, x: Float = left, paint: Paint = bodyPaint) {
+            ensureSpace(14f)
+            val clean = value.replace("\\n", " ").replace("\\r", " ")
+            var shown = clean
+            while (shown.isNotEmpty() && paint.measureText(shown) > contentWidth - (x - left)) shown = shown.dropLast(1)
+            if (shown != clean && shown.isNotEmpty()) shown = shown.dropLast(1) + "…"
+            canvas!!.drawText(shown, x, y, paint)
+            y += 13f
+        }
+        fun table(headers: List<String>, values: List<List<String>>, weights: List<Float>, numeric: Set<Int> = emptySet()) {
+            val widths = weights.map { contentWidth * it / weights.sum() }
+            fun row(cells: List<String>, isHeader: Boolean) {
+                ensureSpace(21f)
+                var x = left
+                val top = y - 13f
+                cells.forEachIndexed { index, cell ->
+                    val width = widths[index]
+                    if (isHeader) canvas!!.drawRect(RectF(x, top - 3f, x + width, top + 18f), headerFill)
+                    canvas!!.drawRect(RectF(x, top - 3f, x + width, top + 18f), borderPaint)
+                    val p = if (isHeader) headingPaint else bodyPaint
+                    var shown = cell
+                    while (shown.isNotEmpty() && p.measureText(shown) > width - 10f) shown = shown.dropLast(1)
+                    if (shown != cell && shown.isNotEmpty()) shown = shown.dropLast(1) + "…"
+                    val tx = if (!isHeader && index in numeric) x + width - 5f - p.measureText(shown) else x + 5f
+                    canvas!!.drawText(shown, tx, y + 1f, p)
+                    x += width
                 }
+                y += 21f
             }
-            nextPageIfNeeded(40f)
-            y += 6f
-            paint.isFakeBoldText = true
-            canvas.drawText("CURRENT FINISHED STOCK • ALL-TIME LEDGER", 36f, y, paint)
-            paint.isFakeBoldText = false
-            y += 17f
-            val stockBalances = allInventory.groupBy { it.bottleSize }.mapValues { (_, movements) -> movements.sumOf { it.quantity } }.toSortedMap()
-            if (stockBalances.isEmpty()) { canvas.drawText("No finished-stock movements recorded.", 36f, y, paint); y += 15f }
-            stockBalances.forEach { (size, balance) ->
-                nextPageIfNeeded()
-                canvas.drawText("$size: $balance bottles", 36f, y, paint)
-                y += 15f
+            row(headers, true)
+            if (values.isEmpty()) row(listOf("No records for this period") + List(headers.size - 1) { "" }, false)
+            else values.forEach { row(it, false) }
+            y += 7f
+        }
+
+        val produced = rows.sumOf { it.bottles }
+        val damaged = rows.sumOf { it.damaged }
+        val good = (produced - damaged).coerceAtLeast(0)
+        val income = periodFinance.filter { it.kind.equals("Income", true) }.sumOf { it.amount }
+        val expenses = periodFinance.filter { it.kind.equals("Expense", true) }.sumOf { it.amount }
+        val net = income - expenses
+        fun naira(amount: Double) = "₦" + String.format(java.util.Locale.US, "%,.2f", amount)
+        val stamp = java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault())
+
+        try {
+            startPage()
+            canvas!!.drawText("PRODUCTION & OPERATIONS REPORT", left, y, titlePaint)
+            y += 21f
+            textLine("Reporting period: " + periodLabel, paint = headingPaint)
+            textLine("Generated: " + stamp.format(java.util.Date()), paint = mutedPaint)
+            y += 7f
+
+            val gap = 9f
+            val boxWidth = (contentWidth - gap * 2f) / 3f
+            val kpis = listOf(
+                Triple("TOTAL PRODUCED", String.format(java.util.Locale.US, "%,d bottles", produced), left),
+                Triple("TOTAL REVENUE", naira(income), left + boxWidth + gap),
+                Triple("NET BALANCE", naira(net), left + (boxWidth + gap) * 2f)
+            )
+            kpis.forEach { item ->
+                val rect = RectF(item.third, y, item.third + boxWidth, y + 54f)
+                canvas!!.drawRect(rect, headerFill); canvas!!.drawRect(rect, borderPaint)
+                canvas!!.drawText(item.first, item.third + 8f, y + 17f, mutedPaint)
+                val valuePaint = Paint(headingPaint).apply { textSize = 11f }
+                var value = item.second
+                while (value.isNotEmpty() && valuePaint.measureText(value) > boxWidth - 16f) value = value.dropLast(1)
+                canvas!!.drawText(value, item.third + 8f, y + 39f, valuePaint)
             }
-            nextPageIfNeeded(40f)
-            y += 6f
-            paint.isFakeBoldText = true
-            canvas.drawText("CURRENT MATERIAL BALANCES", 36f, y, paint)
-            paint.isFakeBoldText = false
-            y += 17f
-            if (materials.isEmpty()) { canvas.drawText("No material balances configured.", 36f, y, paint); y += 15f }
-            materials.sortedBy { it.name }.forEach { material ->
-                nextPageIfNeeded()
-                val balance = material.opening + material.received - material.used - material.damaged
-                canvas.drawText("${material.name}: $balance ${material.unit} (damaged: ${material.damaged})", 36f, y, paint)
-                y += 15f
+            y += 67f
+
+            section("Production register")
+            table(
+                listOf("Date / time", "Size", "Produced", "Damaged", "Good", "Duration"),
+                rows.sortedBy { it.date }.map { p ->
+                    listOf(stamp.format(java.util.Date(p.date)), p.size, p.bottles.toString(),
+                        p.damaged.toString(), (p.bottles - p.damaged).coerceAtLeast(0).toString(),
+                        p.durationMinutes.toString() + " min")
+                },
+                listOf(2.0f, 1.0f, 0.9f, 0.9f, 0.8f, 1.1f), setOf(2, 3, 4, 5)
+            )
+            rows.filter { it.note.isNotBlank() }.forEach { p ->
+                textLine("Production note (" + stamp.format(java.util.Date(p.date)) + "): " + p.note)
             }
+
+            section("Financial summary")
+            table(listOf("Description", "Amount (NGN)"), listOf(
+                listOf("Recorded income / revenue", naira(income)),
+                listOf("Recorded expenses", naira(expenses)),
+                listOf("Net recorded balance", naira(net))
+            ), listOf(2.2f, 1.0f), setOf(1))
+
+            val stockDamage = periodInventory.filter { it.kind.contains("damage", true) && it.quantity < 0 }.sumOf { -it.quantity }
+            val dispatch = periodInventory.filter { it.kind.contains("dispatch", true) && it.quantity < 0 }.sumOf { -it.quantity }
+            section("Finished goods movements")
+            table(listOf("Movement", "Quantity (bottles)"), listOf(
+                listOf("Dispatches recorded in period", dispatch.toString()),
+                listOf("Finished-stock damage in period", stockDamage.toString())
+            ), listOf(2.2f, 1.0f), setOf(1))
+
+            section("Material movement register")
+            val movementRows = materialMovements.groupBy { it.materialName }.toSortedMap().map { entry ->
+                val movements = entry.value
+                val received = movements.filter { it.quantityDelta > 0 }.sumOf { it.quantityDelta }
+                val used = movements.filter { it.quantityDelta < 0 && (it.movementType.contains("consumption", true) || it.movementType.contains("usage", true)) }.sumOf { -it.quantityDelta }
+                val waste = movements.filter { it.quantityDelta < 0 && it.movementType.contains("damage", true) }.sumOf { -it.quantityDelta }
+                listOf(entry.key, received.toString(), used.toString(), waste.toString())
+            }
+            table(listOf("Material", "Received", "Used", "Damaged / waste"), movementRows,
+                listOf(2.2f, 0.9f, 0.9f, 1.1f), setOf(1, 2, 3))
+
+            section("Current finished stock")
+            val finishedRows = allInventory.groupBy { it.bottleSize }.toSortedMap().map { entry ->
+                listOf(entry.key, entry.value.sumOf { it.quantity }.toString())
+            }
+            table(listOf("Bottle size", "Current balance (bottles)"), finishedRows, listOf(1.2f, 1.0f), setOf(1))
+
+            section("Current material balances")
+            table(listOf("Material", "Unit", "Available", "Damaged"), materials.sortedBy { it.name }.map { material ->
+                listOf(material.name, material.unit,
+                    (material.opening + material.received - material.used - material.damaged).toString(),
+                    material.damaged.toString())
+            }, listOf(2.0f, 0.8f, 1.0f, 0.9f), setOf(2, 3))
+
             if (notes.isNotEmpty()) {
-                nextPageIfNeeded(40f)
-                y += 8f
-                paint.isFakeBoldText = true
-                canvas.drawText("MANAGER'S DAILY NOTES", 36f, y, paint)
-                paint.isFakeBoldText = false
-                y += 18f
+                section("Manager notes")
                 notes.sortedBy { it.createdAt }.forEach { note ->
-                    nextPageIfNeeded(36f)
-                    val stamp = java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(note.createdAt))
-                    paint.isFakeBoldText = true
-                    canvas.drawText("$stamp • ${note.title}".take(105), 36f, y, paint)
-                    paint.isFakeBoldText = false
-                    y += 15f
-                    note.body.lines().forEach { line ->
-                        nextPageIfNeeded()
-                        canvas.drawText(line.take(110), 48f, y, paint)
-                        y += 14f
-                    }
-                    val photoPath = note.attachmentPath
-                    if (!photoPath.isNullOrBlank()) {
-                        val photoFile = java.io.File(photoPath)
-                        if (photoFile.isFile) {
-                            runCatching {
-                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                                BitmapFactory.decodeFile(photoFile.absolutePath, bounds)
-                                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                                    var sample = 1
-                                    while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1000) sample *= 2
-                                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                                    val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath, options)
-                                    if (bitmap != null) {
-                                        try {
-                                            val maxWidth = 500f
-                                            val maxHeight = 230f
-                                            val scale = minOf(maxWidth / bitmap.width, maxHeight / bitmap.height, 1f)
-                                            val imageWidth = bitmap.width * scale
-                                            val imageHeight = bitmap.height * scale
-                                            nextPageIfNeeded(imageHeight + 24f)
-                                            canvas.drawText("Attached photo:", 48f, y, paint)
-                                            y += 10f
-                                            val destination = RectF(48f, y, 48f + imageWidth, y + imageHeight)
-                                            canvas.drawBitmap(bitmap, null, destination, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-                                            y += imageHeight + 12f
-                                        } finally { bitmap.recycle() }
-                                    } else {
-                                        nextPageIfNeeded()
-                                        canvas.drawText("[Photo could not be decoded for this report]", 48f, y, paint)
-                                        y += 14f
-                                    }
-                                }
-                            }.onFailure {
-                                nextPageIfNeeded()
-                                canvas.drawText("[Photo could not be added to this report]", 48f, y, paint)
-                                y += 14f
+                    textLine(stamp.format(java.util.Date(note.createdAt)) + " • " + note.title, paint = headingPaint)
+                    note.body.lines().forEach { line -> textLine(line, left + 10f) }
+                    val path = note.attachmentPath
+                    if (!path.isNullOrBlank()) {
+                        val file = java.io.File(path)
+                        if (file.isFile) runCatching {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(file.absolutePath, bounds)
+                            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                                var sample = 1
+                                while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1000) sample *= 2
+                                val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                                if (bitmap != null) try {
+                                    val scale = minOf(500f / bitmap.width, 220f / bitmap.height, 1f)
+                                    val width = bitmap.width * scale
+                                    val height = bitmap.height * scale
+                                    ensureSpace(height + 24f)
+                                    canvas!!.drawText("Attached photo:", left + 10f, y, mutedPaint)
+                                    y += 9f
+                                    canvas!!.drawBitmap(bitmap, null, RectF(left + 10f, y, left + 10f + width, y + height),
+                                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                                    y += height + 10f
+                                } finally { bitmap.recycle() }
                             }
-                        } else {
-                            nextPageIfNeeded()
-                            canvas.drawText("[Attached photo file is unavailable]", 48f, y, paint)
-                            y += 14f
-                        }
+                        }.onFailure { textLine("[Photo attachment could not be included]") }
+                        else textLine("[Photo attachment is unavailable]")
                     }
-                    y += 5f
+                    y += 4f
                 }
             }
-            doc.finishPage(page)
-            doc.writeTo(output)
-        } finally { doc.close() }
+
+            ensureSpace(82f)
+            y += 17f
+            val signatureY = y
+            val signatureWidth = (contentWidth - 50f) / 2f
+            canvas!!.drawLine(left, signatureY + 20f, left + signatureWidth, signatureY + 20f, borderPaint)
+            canvas!!.drawLine(left + signatureWidth + 50f, signatureY + 20f, right, signatureY + 20f, borderPaint)
+            canvas!!.drawText("Production Manager", left, signatureY + 34f, bodyPaint)
+            canvas!!.drawText("Auditor / Accountant", left + signatureWidth + 50f, signatureY + 34f, bodyPaint)
+            canvas!!.drawText("Name / signature / date", left, signatureY + 47f, mutedPaint)
+            canvas!!.drawText("Name / signature / date", left + signatureWidth + 50f, signatureY + 47f, mutedPaint)
+            finishPage()
+            document.writeTo(output)
+        } finally { document.close() }
     }
 
     /**
