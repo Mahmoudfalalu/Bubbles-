@@ -108,10 +108,11 @@ object AdvancedTools {
         context: Context, uri: Uri, rows: List<Production>, notes: List<BusinessNote> = emptyList(),
         periodInventory: List<InventoryEntry> = emptyList(), periodFinance: List<FinanceEntry> = emptyList(),
         materials: List<MaterialStock> = emptyList(), materialMovements: List<MaterialMovement> = emptyList(),
-        periodLabel: String = "Selected period", allInventory: List<InventoryEntry> = periodInventory
+        periodLabel: String = "Selected period", allInventory: List<InventoryEntry> = periodInventory,
+        teamMembers: List<Pair<String, String>> = emptyList()
     ) = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(uri)?.use { output ->
-            writeProductionPdf(output, rows, notes, periodInventory, periodFinance, materials, materialMovements, periodLabel, allInventory)
+            writeProductionPdf(output, rows, notes, periodInventory, periodFinance, materials, materialMovements, periodLabel, allInventory, teamMembers)
         } ?: error("Unable to open the selected file")
     }
 
@@ -119,11 +120,12 @@ object AdvancedTools {
         context: Context, rows: List<Production>, notes: List<BusinessNote> = emptyList(),
         periodInventory: List<InventoryEntry> = emptyList(), periodFinance: List<FinanceEntry> = emptyList(),
         materials: List<MaterialStock> = emptyList(), materialMovements: List<MaterialMovement> = emptyList(),
-        periodLabel: String = "Selected period", allInventory: List<InventoryEntry> = periodInventory
+        periodLabel: String = "Selected period", allInventory: List<InventoryEntry> = periodInventory,
+        teamMembers: List<Pair<String, String>> = emptyList()
     ): java.io.File = withContext(Dispatchers.IO) {
         val directory = java.io.File(context.cacheDir, "shared-reports").apply { mkdirs() }
         val file = java.io.File(directory, "bubbles-production-report-${System.currentTimeMillis()}.pdf")
-        file.outputStream().use { writeProductionPdf(it, rows, notes, periodInventory, periodFinance, materials, materialMovements, periodLabel, allInventory) }
+        file.outputStream().use { writeProductionPdf(it, rows, notes, periodInventory, periodFinance, materials, materialMovements, periodLabel, allInventory, teamMembers) }
         file
     }
 
@@ -131,7 +133,7 @@ object AdvancedTools {
         output: java.io.OutputStream, rows: List<Production>, notes: List<BusinessNote>,
         periodInventory: List<InventoryEntry>, periodFinance: List<FinanceEntry>,
         materials: List<MaterialStock>, materialMovements: List<MaterialMovement>,
-        periodLabel: String, allInventory: List<InventoryEntry>
+        periodLabel: String, allInventory: List<InventoryEntry>, teamMembers: List<Pair<String, String>>
     ) {
         val document = PdfDocument()
         val pageWidth = 595
@@ -240,6 +242,10 @@ object AdvancedTools {
             y += 21f
             textLine("Reporting period: " + periodLabel, paint = headingPaint)
             textLine("Generated: " + stamp.format(java.util.Date()), paint = mutedPaint)
+            if (teamMembers.isNotEmpty()) {
+                section("Team members")
+                table(listOf("Team member", "Role"), teamMembers.map { listOf(it.first, it.second) }, listOf(0.62f, 0.38f))
+            }
             y += 7f
 
             val gap = 9f
