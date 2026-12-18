@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.provider.CalendarContract
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
@@ -125,6 +126,9 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Insert suspend fun addInventory(row:InventoryEntry)
     @Query("DELETE FROM production WHERE note LIKE 'DEMO • %'") suspend fun deleteDemoProduction()
     @Query("DELETE FROM materials WHERE name LIKE 'DEMO • %'") suspend fun deleteDemoMaterials()
+    @Query("DELETE FROM materials WHERE name = :name") suspend fun deleteMaterial(name:String)
+    @Query("SELECT COUNT(*) FROM materials") suspend fun materialCount():Int
+    @Transaction suspend fun ensureDefaultMaterials(){if(materialCount()==0){saveMaterial(MaterialStock(name="Bottles"));saveMaterial(MaterialStock(name="Caps"));saveMaterial(MaterialStock(name="Stickers"))}}
     @Query("DELETE FROM material_movements WHERE note LIKE 'DEMO • %'") suspend fun deleteDemoMaterialMovements()
     @Query("DELETE FROM finance WHERE memo LIKE 'DEMO • %'") suspend fun deleteDemoFinance()
     @Query("DELETE FROM staff WHERE name LIKE 'DEMO • %'") suspend fun deleteDemoStaff()
@@ -244,6 +248,9 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var profileNameDraft by remember { mutableStateOf(managerName) }
     var showProfileSetup by remember { mutableStateOf(managerName.isBlank()) }
     var showProfileEditor by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
+    var confirmDeleteMaterial by remember { mutableStateOf<MaterialStock?>(null) }
+    var profileImagePath by remember { mutableStateOf(profilePrefs.getString("manager_photo",null)) }
     var editingProduction by remember { mutableStateOf<Production?>(null) }
     var correctionHistory by remember { mutableStateOf<List<ProductionAudit>?>(null) }
     var productionUsageDialog by remember { mutableStateOf<Pair<Production, List<MaterialMovement>>?>(null) }
@@ -324,6 +331,9 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var noteBody by remember { mutableStateOf("") }
     var noteAttachment by remember { mutableStateOf<String?>(null) }
     var editingNoteId by remember { mutableStateOf<Long?>(null) }
+    val profileImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if(uri!=null) scope.launch { runCatching{AdvancedTools.saveNoteImage(context,uri)}.onSuccess{saved->val old=profileImagePath;profileImagePath=saved;profilePrefs.edit().putString("manager_photo",saved).apply();if(old!=null&&old!=saved)java.io.File(old).delete()}.onFailure{android.widget.Toast.makeText(context,"Profile photo failed: ${it.message}",android.widget.Toast.LENGTH_LONG).show()} }
+    }
     val noteImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             runCatching {
@@ -366,6 +376,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var inventoryQuantityUnit by remember { mutableStateOf("Bottles") }
     var inventoryPackSize by remember { mutableStateOf(12) }
     var runningSince by remember { mutableStateOf<Long?>(null) }
+    var sessionStartedAt by remember { mutableStateOf<Long?>(null) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var bottleCount by remember { mutableStateOf("0") }
     var damaged by remember { mutableStateOf("0") }
@@ -380,6 +391,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var showEventForm by remember { mutableStateOf(false) }
     var showRemoveDemoConfirm by remember { mutableStateOf(false) }
     val demoDataPresent = productions.any { it.note.startsWith("DEMO •") } || materials.any { it.name.startsWith("DEMO •") } || todos.any { it.title.startsWith("DEMO •") } || notes.any { it.title.startsWith("DEMO •") } || events.any { it.title.startsWith("DEMO •") }
+    LaunchedEffect(Unit) { scope.launch { dao.ensureDefaultMaterials() } }
+    BackHandler { when { showMoreMenu -> showMoreMenu=false; showProfileEditor -> showProfileEditor=false; tab!="Home" -> tab="Home"; else -> showExitConfirm=true } }
     LaunchedEffect(runningSince) {
         while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
     }
@@ -403,7 +416,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 title = { Text(if (showProfileSetup) "Welcome to Bubbles O²" else "Manager profile") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (showProfileSetup) "What should we call you? Your name will personalize your dashboard and stay on this device." else "Update the name shown in your dashboard greeting.")
+                        Text(if(showProfileSetup)"Set your manager name and optional profile photo." else "Update your manager name and profile photo.")
+                        val photoPreview=remember(profileImagePath){profileImagePath?.let{runCatching{BitmapFactory.decodeFile(it)?.asImageBitmap()}.getOrNull()}}
+                        if(photoPreview!=null)Image(bitmap=photoPreview,contentDescription="Manager profile",modifier=Modifier.size(88.dp),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onClick={profileImagePicker.launch("image/*")}){Icon(Icons.Default.AddPhotoAlternate,null);Text(if(profileImagePath==null)"Add photo" else "Change photo")};if(profileImagePath!=null)TextButton(onClick={val old=profileImagePath;profileImagePath=null;profilePrefs.edit().remove("manager_photo").apply();if(old!=null)java.io.File(old).delete()}){Text("Remove")}}
                         OutlinedTextField(value = profileNameDraft, onValueChange = { profileNameDraft = it }, label = { Text("Manager's name") }, singleLine = true)
                     }
                 },
@@ -423,6 +439,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 }
             )
         }
+        if(showExitConfirm) AlertDialog(onDismissRequest={showExitConfirm=false},title={Text("Leave Bubbles O²?")},text={Text(if(runningSince!=null)"A production session is still active. Leaving will discard it." else "Do you want to close the app?")},confirmButton={TextButton(onClick={showExitConfirm=false;if(runningSince!=null){runningSince=null;sessionStartedAt=null;elapsed=0};(context as? android.app.Activity)?.finish()}){Text("Leave")}},dismissButton={TextButton(onClick={showExitConfirm=false}){Text("Stay")}})
+        if(confirmDeleteMaterial!=null) AlertDialog(onDismissRequest={confirmDeleteMaterial=null},title={Text("Delete material?")},text={Text("Delete ${confirmDeleteMaterial!!.name}? Historical movement records are retained. Only zero-balance materials can be removed.")},confirmButton={TextButton(onClick={val m=confirmDeleteMaterial;confirmDeleteMaterial=null;if(m!=null)scope.launch{if(m.opening+m.received-m.used-m.damaged==0){dao.deleteMaterial(m.name);android.widget.Toast.makeText(context,"Material deleted; history retained",android.widget.Toast.LENGTH_LONG).show()}else android.widget.Toast.makeText(context,"Adjust balance to zero before deleting",android.widget.Toast.LENGTH_LONG).show()}}){Text("Delete",color=Color.Red)}},dismissButton={TextButton(onClick={confirmDeleteMaterial=null}){Text("Cancel")}})
         if (showRemoveDemoConfirm) {
             AlertDialog(
                 onDismissRequest = { showRemoveDemoConfirm = false },
@@ -592,7 +610,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     Spacer(Modifier.width(8.dp))
                     Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = .16f)) {
                         IconButton(onClick = { profileNameDraft = managerName; showProfileEditor = true }) {
-                            Text(managerName.firstOrNull()?.uppercase() ?: "M", color = Color.White, fontWeight = FontWeight.Bold)
+                            val photo=remember(profileImagePath){profileImagePath?.let{runCatching{BitmapFactory.decodeFile(it)?.asImageBitmap()}.getOrNull()}}
+                            if(photo!=null)Image(bitmap=photo,contentDescription="Manager profile photo",modifier=Modifier.size(36.dp),contentScale=androidx.compose.ui.layout.ContentScale.Crop)else Text(managerName.firstOrNull()?.uppercase() ?: "M", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1106,25 +1125,21 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { Text("Production session", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
                         item {
                             Card(shape = RoundedCornerShape(22.dp)) { Column(Modifier.padding(16.dp)) {
-                                Text(if (runningSince == null) "Ready when you are" else "Session running", color = Teal, fontWeight = FontWeight.Bold)
-                                Text(formatDuration(elapsed), style = MaterialTheme.typography.displaySmall, color = Navy)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { if (runningSince == null) runningSince = System.currentTimeMillis() }) { Icon(Icons.Default.PlayArrow, null); Text("Start") }
-                                    OutlinedButton(onClick={
-                                        val produced=bottleCount.toIntOrNull() ?: 0
-                                        val damagedCount=damaged.toIntOrNull() ?: 0
-                                        val requested=materials.associate { it.name to (productionConsumption[it.name]?.toIntOrNull() ?: 0) }
-                                        val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used-it.damaged) }
-                                        if (runningSince != null && produced > 0 && damagedCount in 0..produced && insufficient == null) {
-                                            val record=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=damagedCount,durationMinutes=elapsed/60)
-                                            val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
-                                            val movements=updated.map { m -> MaterialMovement(materialName=m.name,quantityDelta=-(requested[m.name] ?: 0),movementType="Production consumption",note="Consumed during production") }
-                                            scope.launch { dao.recordProductionAndConsume(record,updated,movements,InventoryEntry(bottleSize=size,quantity=produced-damagedCount,kind="Production completed",memo="Automatically added from production record",createdAt=record.date)); runningSince=null; elapsed=0; bottleCount="0"; damaged="0"; productionConsumption=emptyMap() }
-                                        } else if (insufficient != null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
-                                        else android.widget.Toast.makeText(context,"Enter a valid production quantity and damage count",android.widget.Toast.LENGTH_SHORT).show()
-                                    }) { Icon(Icons.Default.Stop, null); Text("Stop & save") }
+                                Text(if(runningSince==null)"Ready when you are" else "Session running",color=Teal,fontWeight=FontWeight.Bold)
+                                Text(formatDuration(elapsed),style=MaterialTheme.typography.displaySmall,color=Navy)
+                                var sessionSizeMenu by remember{mutableStateOf(false)}
+                                ExposedDropdownMenuBox(expanded=sessionSizeMenu,onExpandedChange={sessionSizeMenu=!sessionSizeMenu}){OutlinedTextField(size,{size=it},readOnly=true,label={Text("Bottle size")},trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(sessionSizeMenu)},modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(sessionSizeMenu,{sessionSizeMenu=false}){bottleSizes.forEach{v->DropdownMenuItem(text={Text(v)},onClick={size=v;sessionSizeMenu=false})}}}
+                                NumberField("Total bottles produced",bottleCount){bottleCount=it.filter(Char::isDigit)}
+                                NumberField("Damaged bottles",damaged){damaged=it.filter(Char::isDigit)}
+                                Text("Good bottles added to stock: ${((bottleCount.toIntOrNull()?:0)-(damaged.toIntOrNull()?:0)).coerceAtLeast(0)}",color=Teal,fontWeight=FontWeight.SemiBold)
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    Button(onClick={if(runningSince==null){sessionStartedAt=System.currentTimeMillis();elapsed=0;runningSince=sessionStartedAt}},enabled=runningSince==null){Icon(Icons.Default.PlayArrow,null);Text("Start")}
+                                    OutlinedButton(onClick={val produced=bottleCount.toIntOrNull()?:0;val bad=damaged.toIntOrNull()?:0;val req=materials.associate{it.name to(productionConsumption[it.name]?.toIntOrNull()?:0)};val insufficient=materials.firstOrNull{(req[it.name]?:0)>(it.opening+it.received-it.used-it.damaged)}
+                                        if(runningSince!=null&&produced>0&&bad in 0..produced&&insufficient==null){val row=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=bad,durationMinutes=(elapsed/60).coerceAtLeast(1));val updated=materials.mapNotNull{m->val q=req[m.name]?:0;if(q>0)m.copy(used=m.used+q)else null};val moves=updated.map{m->MaterialMovement(materialName=m.name,quantityDelta=-(req[m.name]?:0),movementType="Production consumption",note="Consumed during production")};scope.launch{runCatching{dao.recordProductionAndConsume(row,updated,moves,InventoryEntry(bottleSize=size,quantity=produced-bad,kind="Production completed",memo="Automatically added from production record",createdAt=row.date))}.onSuccess{runningSince=null;sessionStartedAt=null;elapsed=0;bottleCount="0";damaged="0";productionConsumption=emptyMap();android.widget.Toast.makeText(context,"Production session saved",android.widget.Toast.LENGTH_SHORT).show()}.onFailure{android.widget.Toast.makeText(context,"Save failed: ${it.message}",android.widget.Toast.LENGTH_LONG).show()}}}
+                                        else if(insufficient!=null)android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show() else android.widget.Toast.makeText(context,"Enter valid total and damaged bottle quantities",android.widget.Toast.LENGTH_LONG).show()},enabled=runningSince!=null){Icon(Icons.Default.Stop,null);Text("Stop & save")}
+                                    OutlinedButton(onClick={runningSince=null;sessionStartedAt=null;elapsed=0;bottleCount="0";damaged="0";productionConsumption=emptyMap()},enabled=runningSince!=null){Icon(Icons.Default.DeleteOutline,null);Text("Discard")}
                                 }
-                                Text("Session duration is saved with the production record.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                Text("Stop & save records the session. Discard clears it without creating a production record.",style=MaterialTheme.typography.bodySmall,color=Color.Gray)
                                 if (materials.isNotEmpty()) {
                                     Divider()
                                     Text("Materials consumed in this session", fontWeight = FontWeight.SemiBold)
