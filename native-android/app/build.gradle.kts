@@ -14,6 +14,23 @@ android {
         versionCode = 3
         versionName = "2.1.0"
     }
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("BUBBLES_KEYSTORE_FILE")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+            }
+            storePassword = System.getenv("BUBBLES_STORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("BUBBLES_KEY_ALIAS") ?: ""
+            keyPassword = System.getenv("BUBBLES_KEY_PASSWORD") ?: ""
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
