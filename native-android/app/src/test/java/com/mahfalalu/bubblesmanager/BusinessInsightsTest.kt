@@ -1,7 +1,6 @@
 package com.mahfalalu.bubblesmanager
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -36,7 +35,8 @@ class BusinessInsightsTest {
             MaterialMovement(materialName="Caps", quantityDelta=-10, movementType="consumption", createdAt=172_810_000L)
         )
         val recommendations = recommendMaterialReplenishment(listOf(stock), movements, leadTimeDays=7, safetyDays=7, nowMillis=172_820_000L)
-        assertEquals(1, recommendations.size)\n        assertEquals(13, recommendations.single().suggestedOrderQuantity)
+        assertEquals(1, recommendations.size)
+        assertEquals(13, recommendations.single().suggestedOrderQuantity)
     }
 
     @Test fun productionForecastDoesNotInventAnEstimateFromSparseHistory() {
