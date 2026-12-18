@@ -57,10 +57,11 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
 @Dao interface BusinessDao {
     @Query("SELECT * FROM production ORDER BY date DESC") fun production(): kotlinx.coroutines.flow.Flow<List<Production>>
     @Insert suspend fun addProduction(row: Production)
-    @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>) {
+    @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>, finishedStock: InventoryEntry) {
         addProduction(row)
         updatedMaterials.forEach { saveMaterial(it) }
         movements.forEach { addMaterialMovement(it) }
+        addInventory(finishedStock)
     }
     @Query("SELECT * FROM todos ORDER BY done ASC, id DESC") fun todos(): kotlinx.coroutines.flow.Flow<List<Todo>>
     @Insert suspend fun addTodo(row: Todo)
@@ -82,6 +83,10 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("DELETE FROM staff WHERE id=:id") suspend fun deleteStaff(id:Long)
     @Query("SELECT * FROM inventory ORDER BY createdAt DESC") fun inventory(): kotlinx.coroutines.flow.Flow<List<InventoryEntry>>
     @Insert suspend fun addInventory(row:InventoryEntry)
+    @Transaction suspend fun saveMaterialAndMovements(row: MaterialStock, movements: List<MaterialMovement>) {
+        saveMaterial(row)
+        movements.forEach { addMaterialMovement(it) }
+    }
 }
 @Database(entities = [Production::class, Todo::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 3, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
@@ -169,7 +174,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var staffPhone by remember { mutableStateOf("") }
     var inventorySize by remember { mutableStateOf("35cl") }
     var inventoryQty by remember { mutableStateOf("") }
-    var inventoryKind by remember { mutableStateOf("Opening stock") }
+    var inventoryKind by remember { mutableStateOf("Stock adjustment") }
+    var inventoryDirection by remember { mutableStateOf("In") }
     var inventoryMemo by remember { mutableStateOf("") }
     var runningSince by remember { mutableStateOf<Long?>(null) }
     var elapsed by remember { mutableLongStateOf(0L) }
@@ -460,7 +466,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                             val record=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=damagedCount,durationMinutes=elapsed/60)
                                             val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
                                             val movements=updated.map { m -> MaterialMovement(materialName=m.name,quantityDelta=-(requested[m.name] ?: 0),movementType="Production consumption",note="Consumed during production") }
-                                            scope.launch { dao.recordProductionAndConsume(record,updated,movements); runningSince=null; elapsed=0; bottleCount="0"; damaged="0"; productionConsumption=emptyMap() }
+                                            scope.launch { dao.recordProductionAndConsume(record,updated,movements,InventoryEntry(bottleSize=size,quantity=produced-damagedCount,kind="Production completed",memo="Automatically added from production record",createdAt=record.date)); runningSince=null; elapsed=0; bottleCount="0"; damaged="0"; productionConsumption=emptyMap() }
                                         } else if (insufficient != null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
                                         else android.widget.Toast.makeText(context,"Enter a valid production quantity and damage count",android.widget.Toast.LENGTH_SHORT).show()
                                     }) { Icon(Icons.Default.Stop, null); Text("Stop & save") }
@@ -504,7 +510,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                         val record=Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)
                                         val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
                                         val movements=updated.map { m -> MaterialMovement(materialName=m.name,quantityDelta=-(requested[m.name] ?: 0),movementType="Production consumption",note="Consumed during production") }
-                                        scope.launch { dao.recordProductionAndConsume(record,updated,movements); bottleCount="0";packCount="0";damaged="0";productionConsumption=emptyMap() }
+                                        scope.launch { dao.recordProductionAndConsume(record,updated,movements,InventoryEntry(bottleSize=size,quantity=n-d,kind="Production completed",memo="Automatically added from production record",createdAt=record.date)); bottleCount="0";packCount="0";damaged="0";productionConsumption=emptyMap() }
                                     } else if(insufficient!=null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
                                 }, modifier=Modifier.fillMaxWidth(), enabled=((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))>0 && (damaged.toIntOrNull() ?: 0) <= ((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))) { Text("Save production record") }
                             } }
@@ -553,13 +559,15 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             val name=materialName.trim()
                             val previous=materials.firstOrNull { it.name.equals(name,true) }
                             if(name.isNotBlank() && op+rec>=use && op>=0 && rec>=0 && use>=0) scope.launch {
-                                dao.saveMaterial(MaterialStock(name,op,rec,use))
                                 val openingDelta=op-(previous?.opening ?: 0)
                                 val receivedDelta=rec-(previous?.received ?: 0)
                                 val usedDelta=use-(previous?.used ?: 0)
-                                if(openingDelta!=0) dao.addMaterialMovement(MaterialMovement(materialName=name,quantityDelta=openingDelta,movementType="Opening adjustment",note="Stock balance entry"))
-                                if(receivedDelta!=0) dao.addMaterialMovement(MaterialMovement(materialName=name,quantityDelta=receivedDelta,movementType="Received adjustment",note="Stock received entry"))
-                                if(usedDelta!=0) dao.addMaterialMovement(MaterialMovement(materialName=name,quantityDelta=-usedDelta,movementType="Usage adjustment",note="Manual usage entry"))
+                                val movements=buildList {
+                                    if(openingDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=openingDelta,movementType="Opening adjustment",note="Stock balance entry"))
+                                    if(receivedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=receivedDelta,movementType="Received adjustment",note="Stock received entry"))
+                                    if(usedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=-usedDelta,movementType="Usage adjustment",note="Manual usage entry"))
+                                }
+                                dao.saveMaterialAndMovements(MaterialStock(name,op,rec,use),movements)
                                 materialReceived="0";materialUsed="0"
                             }
                         },modifier=Modifier.fillMaxWidth()) { Text("Save material balance") } }
@@ -572,13 +580,35 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 if(movement.note.isNotBlank()) Text(movement.note, color=Color.Gray)
                             } }
                         }
-                        item { Divider(); Text("Bottle stock movement ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
+                        item { Divider(); Text("Finished-product stock",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
+                        items(bottleSizes) { bottle ->
+                            val balance=inventory.filter { it.bottleSize.equals(bottle,true) }.sumOf { it.quantity }
+                            MetricCard("$bottle finished stock",balance.toString()+" bottles")
+                        }
+                        item { Text("Stock movement ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
+                        item { Text("Production adds good bottles automatically. Record dispatches, damaged stock or other removals as Stock out.",color=Color.Gray) }
                         item { OutlinedTextField(inventorySize,{inventorySize=it},label={Text("Bottle size")},modifier=Modifier.fillMaxWidth()) }
                         item { NumberField("Bottle quantity",inventoryQty){inventoryQty=it} }
-                        item { OutlinedTextField(inventoryKind,{inventoryKind=it},label={Text("Movement type: Opening / Produced / Dispatch / Sale / Adjustment")},modifier=Modifier.fillMaxWidth()) }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected=inventoryDirection=="In",onClick={inventoryDirection="In"},label={Text("Stock in")})
+                            FilterChip(selected=inventoryDirection=="Out",onClick={inventoryDirection="Out"},label={Text("Stock out")})
+                        } }
+                        item { OutlinedTextField(inventoryKind,{inventoryKind=it},label={Text("Movement reason (e.g. Dispatch, Damage, Correction)")},modifier=Modifier.fillMaxWidth()) }
                         item { OutlinedTextField(inventoryMemo,{inventoryMemo=it},label={Text("Reference / note")},modifier=Modifier.fillMaxWidth()) }
-                        item { Button(onClick={ val q=inventoryQty.toIntOrNull()?:0;if(q>0) scope.launch { dao.addInventory(InventoryEntry(bottleSize=inventorySize,quantity=q,kind=inventoryKind,memo=inventoryMemo,createdAt=System.currentTimeMillis()));inventoryQty="";inventoryMemo="" } },modifier=Modifier.fillMaxWidth()) { Text("Record stock movement") } }
-                        items(inventory.take(40)) { e -> Card { Column(Modifier.padding(12.dp)) { Text(e.bottleSize+" • "+e.quantity+" bottles",fontWeight=FontWeight.Bold);Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)));if(e.memo.isNotBlank()) Text(e.memo,color=Color.Gray) } } }
+                        item { Button(onClick={
+                            val q=inventoryQty.toIntOrNull()?:0
+                            val balance=inventory.filter { it.bottleSize.equals(inventorySize,true) }.sumOf { it.quantity }
+                            val signed=if(inventoryDirection=="In") q else -q
+                            if(q>0 && inventorySize.isNotBlank() && inventoryKind.isNotBlank() && (signed>=0 || balance+signed>=0)) scope.launch {
+                                dao.addInventory(InventoryEntry(bottleSize=inventorySize,quantity=signed,kind=inventoryKind,memo=inventoryMemo,createdAt=System.currentTimeMillis()))
+                                inventoryQty="";inventoryMemo=""
+                            } else if(q>0 && signed<0 && balance+signed<0) android.widget.Toast.makeText(context,"This movement would make finished stock negative",android.widget.Toast.LENGTH_LONG).show()
+                        },modifier=Modifier.fillMaxWidth()) { Text("Record stock movement") } }
+                        items(inventory.take(60)) { e -> Card { Column(Modifier.padding(12.dp)) {
+                            Text(e.bottleSize+" • "+(if(e.quantity>0) "+" else "")+e.quantity+" bottles",fontWeight=FontWeight.Bold,color=if(e.quantity>=0) Teal else Color(0xFFB45353))
+                            Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)),color=Color.Gray)
+                            if(e.memo.isNotBlank()) Text(e.memo,color=Color.Gray)
+                        } } }
                     }
                     "Finance" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Income & expenses",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
