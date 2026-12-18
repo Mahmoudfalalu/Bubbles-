@@ -46,7 +46,7 @@ data class BusinessNote(@PrimaryKey(autoGenerate = true) val id: Long = 0, val t
 @Entity(tableName = "todos")
 data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val done: Boolean = false, val dueAt: Long? = null)
 @Entity(tableName = "material_movements")
-data class MaterialMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val materialName: String, val quantityDelta: Int, val movementType: String, val note: String = "", val createdAt: Long = System.currentTimeMillis())
+data class MaterialMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val materialName: String, val quantityDelta: Int, val movementType: String, val note: String = "", val createdAt: Long = System.currentTimeMillis(), val productionId: Long? = null)
 @Entity(tableName = "materials")
 data class MaterialStock(@PrimaryKey val name: String, val opening: Int = 0, val received: Int = 0, val used: Int = 0, val unit: String = "pcs", val damaged: Int = 0)
 @Entity(tableName = "finance")
@@ -65,13 +65,16 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("UPDATE production SET deletedAt = :deletedAt WHERE id = :id AND deletedAt IS NULL") suspend fun moveProductionToTrash(id: Long, deletedAt: Long = System.currentTimeMillis())
     @Query("UPDATE production SET deletedAt = NULL WHERE id = :id AND deletedAt IS NOT NULL") suspend fun restoreProduction(id: Long)
     @Query("DELETE FROM production WHERE id = :id AND deletedAt IS NOT NULL") suspend fun permanentlyDeleteProduction(id: Long)
-    @Insert suspend fun addProduction(row: Production)
-    @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>, finishedStock: InventoryEntry) {
-        addProduction(row)
+    @Insert suspend fun addProduction(row: Production): Long
+    @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>, finishedStock: InventoryEntry): Long {
+        val productionId = addProduction(row)
         updatedMaterials.forEach { saveMaterial(it) }
-        movements.forEach { addMaterialMovement(it) }
+        movements.forEach { addMaterialMovement(it.copy(productionId = productionId)) }
         addInventory(finishedStock)
+        return productionId
     }
+    @Query("SELECT * FROM material_movements WHERE productionId = :productionId ORDER BY createdAt ASC")
+    suspend fun materialMovementsForProduction(productionId: Long): List<MaterialMovement>
     @Query("SELECT * FROM notes ORDER BY updatedAt DESC") fun notes(): kotlinx.coroutines.flow.Flow<List<BusinessNote>>
     @Insert suspend fun addNote(note: BusinessNote): Long
     @Query("UPDATE notes SET title=:title, body=:body, attachmentPath=:attachmentPath, updatedAt=:updatedAt WHERE id=:id") suspend fun updateNote(id:Long,title:String,body:String,attachmentPath:String?,updatedAt:Long=System.currentTimeMillis())
@@ -105,7 +108,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
         movements.forEach { addMaterialMovement(it) }
     }
 }
-@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 6, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 7, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
@@ -130,10 +133,16 @@ abstract class BubblesDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE materials ADD COLUMN damaged INTEGER NOT NULL DEFAULT 0")
             }
         }
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE material_movements ADD COLUMN productionId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_material_movements_productionId ON material_movements(productionId)")
+            }
+        }
         @Volatile private var INSTANCE: BubblesDb? = null
         fun closeInstance() = synchronized(this) { INSTANCE?.close(); INSTANCE = null }
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build().also { INSTANCE = it }
         }
     }
 }
