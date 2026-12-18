@@ -71,7 +71,7 @@ fun calculateProductionInsights(
         targetAchievementPercent = dailyTarget?.takeIf { it > 0 }?.let {
             today.sumOf { row -> (row.bottles - row.damaged).coerceAtLeast(0) } * 100.0 / it
         },
-        stockBalances = materials.associate { it.name to (it.opening + it.received - it.used) }
+        stockBalances = materials.associate { it.name to (it.opening + it.received - it.used - it.damaged) }
     )
 }
 
