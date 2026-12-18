@@ -182,6 +182,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val reportProductions = remember(productions, reportStartMillis, reportEndMillis, reportAllDates) {
         productions.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.date >= reportStartMillis && row.date < reportEndMillis) }
     }
+    val todos by dao.todos().collectAsState(initial = emptyList())
+    val notes by dao.notes().collectAsState(initial = emptyList())
+    val reportNotes = remember(notes, reportStartMillis, reportEndMillis, reportAllDates) {
+        notes.filter { note -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && note.createdAt >= reportStartMillis && note.createdAt < reportEndMillis) }
+    }
     val deletedProductions by dao.deletedProduction().collectAsState(initial = emptyList())
     var confirmRestoreBackup by remember { mutableStateOf(false) }
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -215,11 +220,6 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
-    }
-    val todos by dao.todos().collectAsState(initial = emptyList())
-    val notes by dao.notes().collectAsState(initial = emptyList())
-    val reportNotes = remember(notes, reportStartMillis, reportEndMillis, reportAllDates) {
-        notes.filter { note -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && note.createdAt >= reportStartMillis && note.createdAt < reportEndMillis) }
     }
     var noteTitle by remember { mutableStateOf("") }
     var noteBody by remember { mutableStateOf("") }
