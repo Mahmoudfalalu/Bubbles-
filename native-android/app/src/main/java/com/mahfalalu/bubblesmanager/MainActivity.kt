@@ -384,6 +384,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var elapsed by remember { mutableLongStateOf(0L) }
     var bottleCount by remember { mutableStateOf("0") }
     var damaged by remember { mutableStateOf("0") }
+    var sessionHydrated by remember { mutableStateOf(false) }
     var manualDurationMinutes by remember { mutableStateOf("0") }
     var size by remember { mutableStateOf("35cl") }
     var todoText by remember { mutableStateOf("") }
@@ -395,7 +396,39 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var showEventForm by remember { mutableStateOf(false) }
     var showRemoveDemoConfirm by remember { mutableStateOf(false) }
     val demoDataPresent = productions.any { it.note.startsWith("DEMO •") } || materials.any { it.name.startsWith("DEMO •") } || todos.any { it.title.startsWith("DEMO •") } || notes.any { it.title.startsWith("DEMO •") } || events.any { it.title.startsWith("DEMO •") }
-    LaunchedEffect(Unit) { scope.launch { dao.ensureDefaultMaterials() } }
+    LaunchedEffect(Unit) {
+        val saved = profilePrefs.getString("active_production_session", null)
+        if (!saved.isNullOrBlank()) runCatching {
+            val json = org.json.JSONObject(saved)
+            runningSince = json.optLong("runningSince").takeIf { it > 0L }
+            sessionStartedAt = json.optLong("sessionStartedAt").takeIf { it > 0L }
+            bottleCount = json.optString("bottleCount", "0")
+            damaged = json.optString("damaged", "0")
+            size = json.optString("size", "35cl")
+            val usage = json.optJSONObject("consumption")
+            productionConsumption = if (usage == null) emptyMap() else usage.keys().asSequence().associateWith { usage.optString(it, "0") }
+            runningSince?.let { elapsed = ((System.currentTimeMillis() - it) / 1000).coerceAtLeast(0L) }
+        }
+        sessionHydrated = true
+        scope.launch { dao.ensureDefaultMaterials() }
+    }
+    LaunchedEffect(sessionHydrated, runningSince, sessionStartedAt, bottleCount, damaged, size, productionConsumption) {
+        if (sessionHydrated) {
+            if (runningSince == null) profilePrefs.edit().remove("active_production_session").apply()
+            else {
+                val usage = org.json.JSONObject()
+                productionConsumption.forEach { (name, quantity) -> usage.put(name, quantity) }
+                val snapshot = org.json.JSONObject()
+                    .put("runningSince", runningSince)
+                    .put("sessionStartedAt", sessionStartedAt ?: runningSince)
+                    .put("bottleCount", bottleCount)
+                    .put("damaged", damaged)
+                    .put("size", size)
+                    .put("consumption", usage)
+                profilePrefs.edit().putString("active_production_session", snapshot.toString()).apply()
+            }
+        }
+    }
     BackHandler(enabled=true) { when { showProfileSetup -> Unit; showMoreMenu -> showMoreMenu=false; showProfileEditor -> showProfileEditor=false; tab!="Home" -> tab="Home"; else -> showExitConfirm=true } }
     LaunchedEffect(runningSince) {
         while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
