@@ -6,6 +6,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.graphics.Paint
+import android.graphics.BitmapFactory
+import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -169,7 +171,49 @@ object AdvancedTools {
                         canvas.drawText(line.take(110), 48f, y, paint)
                         y += 14f
                     }
-                    if (note.attachmentPath != null) { nextPageIfNeeded(); canvas.drawText("[Photo attachment saved in app; not embedded in PDF]", 48f, y, paint); y += 14f }
+                    val photoPath = note.attachmentPath
+                    if (!photoPath.isNullOrBlank()) {
+                        val photoFile = java.io.File(photoPath)
+                        if (photoFile.isFile) {
+                            runCatching {
+                                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                BitmapFactory.decodeFile(photoFile.absolutePath, bounds)
+                                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                                    var sample = 1
+                                    while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1000) sample *= 2
+                                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                                    val bitmap = BitmapFactory.decodeFile(photoFile.absolutePath, options)
+                                    if (bitmap != null) {
+                                        try {
+                                            val maxWidth = 500f
+                                            val maxHeight = 230f
+                                            val scale = minOf(maxWidth / bitmap.width, maxHeight / bitmap.height, 1f)
+                                            val imageWidth = bitmap.width * scale
+                                            val imageHeight = bitmap.height * scale
+                                            nextPageIfNeeded(imageHeight + 24f)
+                                            canvas.drawText("Attached photo:", 48f, y, paint)
+                                            y += 10f
+                                            val destination = RectF(48f, y, 48f + imageWidth, y + imageHeight)
+                                            canvas.drawBitmap(bitmap, null, destination, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                                            y += imageHeight + 12f
+                                        } finally { bitmap.recycle() }
+                                    } else {
+                                        nextPageIfNeeded()
+                                        canvas.drawText("[Photo could not be decoded for this report]", 48f, y, paint)
+                                        y += 14f
+                                    }
+                                }
+                            }.onFailure {
+                                nextPageIfNeeded()
+                                canvas.drawText("[Photo could not be added to this report]", 48f, y, paint)
+                                y += 14f
+                            }
+                        } else {
+                            nextPageIfNeeded()
+                            canvas.drawText("[Attached photo file is unavailable]", 48f, y, paint)
+                            y += 14f
+                        }
+                    }
                     y += 5f
                 }
             }
