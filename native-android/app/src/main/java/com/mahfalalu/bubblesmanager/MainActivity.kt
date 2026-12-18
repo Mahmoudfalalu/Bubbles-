@@ -1144,7 +1144,70 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         items(staff) { person -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(person.name,fontWeight=FontWeight.Bold);Text(person.role+" • "+person.phone,color=Color.Gray) };Switch(person.active,{scope.launch{dao.setStaffActive(person.id,it)}});IconButton(onClick={scope.launch{dao.deleteStaff(person.id)}}){Icon(Icons.Default.Delete,null)} } } }
                     }
                     else -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        item { Text("Reports & insights",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text("Reports & insights", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Surface(color = Color(0xFFE4F3EA), shape = RoundedCornerShape(50)) {
+                                            Text("LIVE DATA", modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                color = Color(0xFF176B45), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                        Surface(color = Color(0xFFEAF3F2), shape = RoundedCornerShape(50)) {
+                                            Text(if (reportAllDates) "ALL RECORDS" else "CUSTOM RANGE",
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                color = Navy, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                        Surface(color = Color(0xFFF1F2F3), shape = RoundedCornerShape(50)) {
+                                            Text(reportProductions.size.toString() + " rows",
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                                color = Color.DarkGray, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (!reportAllDates && (reportStartMillis == null || reportEndMillis == null || reportEndMillis <= reportStartMillis)) {
+                                            android.widget.Toast.makeText(context, "Enter a valid report date range first", android.widget.Toast.LENGTH_SHORT).show()
+                                        } else scope.launch {
+                                            runCatching {
+                                                val periodMovements = dao.materialMovementsForReport(
+                                                    if (reportAllDates) null else reportStartMillis,
+                                                    if (reportAllDates) null else reportEndMillis
+                                                )
+                                                val label = if (reportAllDates) "All records" else "$reportStartDate to $reportEndDate"
+                                                val file = AdvancedTools.createProductionPdfFile(
+                                                    context, reportProductions, reportNotes, reportInventory, reportFinance,
+                                                    materials, periodMovements, label, inventory
+                                                )
+                                                val contentUri = androidx.core.content.FileProvider.getUriForFile(
+                                                    context, context.packageName + ".fileprovider", file
+                                                )
+                                                val send = Intent(Intent.ACTION_SEND)
+                                                    .setType("application/pdf")
+                                                    .putExtra(Intent.EXTRA_SUBJECT, "Bubbles O² Production Report")
+                                                    .putExtra(Intent.EXTRA_TEXT, "Bubbles O² production report • " + label)
+                                                    .putExtra(Intent.EXTRA_STREAM, contentUri)
+                                                    .setClipData(android.content.ClipData.newUri(context.contentResolver, "Production report PDF", contentUri))
+                                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                context.startActivity(Intent.createChooser(send, "Share production PDF"))
+                                            }.onFailure {
+                                                android.widget.Toast.makeText(context, "Unable to create PDF: " + it.message,
+                                                    android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.size(52.dp)
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = "Export and share PDF",
+                                        tint = Teal, modifier = Modifier.size(29.dp))
+                                }
+                            }
+                        }
                         item {
                             Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFEAF3F2))) {
                                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -1193,24 +1256,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             context.startActivity(Intent.createChooser(send,"Share report"))
                         },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Share,null); Text("Share production summary") } }
                         item { OutlinedButton(onClick={ csvExportLauncher.launch("bubbles-production-report-" + System.currentTimeMillis() + ".csv") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart,null); Spacer(Modifier.width(8.dp)); Text("Export production CSV") } }
-                        item { OutlinedButton(onClick={ pdfExportLauncher.launch("bubbles-production-report-" + System.currentTimeMillis() + ".pdf") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf,null); Spacer(Modifier.width(8.dp)); Text("Export production PDF") } }
-                        item { OutlinedButton(onClick={
-                            if (!reportAllDates && (reportStartMillis==null || reportEndMillis==null || reportEndMillis<=reportStartMillis)) {
-                                android.widget.Toast.makeText(context,"Enter a valid date range first",android.widget.Toast.LENGTH_SHORT).show()
-                            } else scope.launch {
-                                runCatching {
-                                    val periodMovements=dao.materialMovementsForReport(if(reportAllDates) null else reportStartMillis,if(reportAllDates) null else reportEndMillis)
-                                    val file=AdvancedTools.createProductionPdfFile(context,reportProductions,reportNotes,reportInventory,reportFinance,materials,periodMovements,if(reportAllDates) "All records" else "$reportStartDate to $reportEndDate",inventory)
-                                    val contentUri=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",file)
-                                    val send=Intent(Intent.ACTION_SEND).setType("application/pdf")
-                                        .putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report")
-                                        .putExtra(Intent.EXTRA_TEXT,"Bubbles O² production report • ${if(reportAllDates) "All records" else "$reportStartDate to $reportEndDate"}")
-                                        .putExtra(Intent.EXTRA_STREAM,contentUri)
-                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    context.startActivity(Intent.createChooser(send,"Share production PDF"))
-                                }.onFailure { android.widget.Toast.makeText(context,"Unable to share PDF: ${it.message}",android.widget.Toast.LENGTH_LONG).show() }
-                            }
-                        },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Share,null); Spacer(Modifier.width(8.dp)); Text("Share production PDF with notes") } }
+                        item { OutlinedButton(onClick={ pdfExportLauncher.launch("bubbles-production-report-" + System.currentTimeMillis() + ".pdf") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf,null); Spacer(Modifier.width(8.dp)); Text("Save PDF copy") } }
+
                     }
                 }
             }
