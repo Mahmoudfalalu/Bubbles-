@@ -33,6 +33,39 @@ object AdvancedTools {
     private const val PIN_HASH = "pin_hash"
     private const val REMINDER_CHANNEL = "bubbles_reminders"
 
+    suspend fun saveNoteImage(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+        val mime = context.contentResolver.getType(uri) ?: error("Unable to identify the selected file type")
+        require(mime.startsWith("image/")) { "Please select an image file" }
+        val directory = java.io.File(context.filesDir, "notes").apply { mkdirs() }
+        val extension = when (mime.lowercase()) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            "image/gif" -> "gif"
+            else -> "jpg"
+        }
+        val destination = java.io.File(directory, "note-" + java.util.UUID.randomUUID() + "." + extension)
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                destination.outputStream().use { output ->
+                    val buffer = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 12L * 1024L * 1024L) { "Image is larger than 12 MB" }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            } ?: error("Unable to read the selected image")
+            require(destination.length() > 0L) { "The selected image is empty" }
+            destination.absolutePath
+        } catch (failure: Throwable) {
+            destination.delete()
+            throw failure
+        }
+    }
+
     suspend fun exportProductionCsv(context: Context, uri: Uri, rows: List<Production>) = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(uri)?.use { stream ->
             BufferedWriter(OutputStreamWriter(stream, Charsets.UTF_8)).use { out ->
