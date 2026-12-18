@@ -2,7 +2,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:allowBackup="true"
-        android:label="Bubbles O² Manager"
+        android:label="Bubbles O² Production Manager"
+        android:icon="@drawable/bubbles_launcher_foreground"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
         <activity
