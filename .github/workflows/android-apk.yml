@@ -39,7 +39,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Run Android instrumentation tests on emulator
-        if: github.event_name != 'pull_request'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
