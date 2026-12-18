@@ -101,6 +101,8 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("SELECT * FROM materials ORDER BY name") fun materials(): kotlinx.coroutines.flow.Flow<List<MaterialStock>>
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveMaterial(row:MaterialStock)
     @Query("SELECT * FROM material_movements ORDER BY createdAt DESC LIMIT 100") fun materialMovements(): kotlinx.coroutines.flow.Flow<List<MaterialMovement>>
+    @Query("SELECT * FROM material_movements WHERE (:startAt IS NULL OR createdAt >= :startAt) AND (:endAt IS NULL OR createdAt < :endAt) ORDER BY createdAt ASC")
+    suspend fun materialMovementsForReport(startAt: Long?, endAt: Long?): List<MaterialMovement>
     @Insert suspend fun addMaterialMovement(row: MaterialMovement)
     @Query("SELECT * FROM finance ORDER BY createdAt DESC") fun finance(): kotlinx.coroutines.flow.Flow<List<FinanceEntry>>
     @Insert suspend fun addFinance(row:FinanceEntry)
@@ -206,7 +208,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     }
     val pdfExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) scope.launch {
-            runCatching { AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes, reportInventory, reportFinance, materials, if (reportAllDates) "All records" else "$reportStartDate to $reportEndDate", inventory) }
+            runCatching {
+                val periodMovements = dao.materialMovementsForReport(if (reportAllDates) null else reportStartMillis, if (reportAllDates) null else reportEndMillis)
+                AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes, reportInventory, reportFinance, materials, periodMovements, if (reportAllDates) "All records" else "$reportStartDate to $reportEndDate", inventory)
+            }
                 .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
@@ -932,7 +937,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 android.widget.Toast.makeText(context,"Enter a valid date range first",android.widget.Toast.LENGTH_SHORT).show()
                             } else scope.launch {
                                 runCatching {
-                                    val file=AdvancedTools.createProductionPdfFile(context,reportProductions,reportNotes,reportInventory,reportFinance,materials,if(reportAllDates) "All records" else "$reportStartDate to $reportEndDate",inventory)
+                                    val periodMovements=dao.materialMovementsForReport(if(reportAllDates) null else reportStartMillis,if(reportAllDates) null else reportEndMillis)
+                                    val file=AdvancedTools.createProductionPdfFile(context,reportProductions,reportNotes,reportInventory,reportFinance,materials,periodMovements,if(reportAllDates) "All records" else "$reportStartDate to $reportEndDate",inventory)
                                     val contentUri=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",file)
                                     val send=Intent(Intent.ACTION_SEND).setType("application/pdf")
                                         .putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report")
