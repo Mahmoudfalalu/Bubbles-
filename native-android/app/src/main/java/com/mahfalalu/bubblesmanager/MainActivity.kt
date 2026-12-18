@@ -112,6 +112,47 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("DELETE FROM staff WHERE id=:id") suspend fun deleteStaff(id:Long)
     @Query("SELECT * FROM inventory ORDER BY createdAt DESC") fun inventory(): kotlinx.coroutines.flow.Flow<List<InventoryEntry>>
     @Insert suspend fun addInventory(row:InventoryEntry)
+    @Query("DELETE FROM production WHERE note LIKE 'DEMO • %'") suspend fun deleteDemoProduction()
+    @Query("DELETE FROM materials WHERE name LIKE 'DEMO • %'") suspend fun deleteDemoMaterials()
+    @Query("DELETE FROM material_movements WHERE note LIKE 'DEMO • %'") suspend fun deleteDemoMaterialMovements()
+    @Query("DELETE FROM finance WHERE memo LIKE 'DEMO • %'") suspend fun deleteDemoFinance()
+    @Query("DELETE FROM staff WHERE name LIKE 'DEMO • %'") suspend fun deleteDemoStaff()
+    @Query("DELETE FROM inventory WHERE memo LIKE 'DEMO • %'") suspend fun deleteDemoInventory()
+    @Query("DELETE FROM todos WHERE title LIKE 'DEMO • %'") suspend fun deleteDemoTodos()
+    @Query("DELETE FROM events WHERE title LIKE 'DEMO • %'") suspend fun deleteDemoEvents()
+    @Query("DELETE FROM notes WHERE title LIKE 'DEMO • %'") suspend fun deleteDemoNotes()
+    @Transaction suspend fun removeDemoData() {
+        deleteDemoProduction()
+        deleteDemoMaterialMovements()
+        deleteDemoMaterials()
+        deleteDemoFinance()
+        deleteDemoStaff()
+        deleteDemoInventory()
+        deleteDemoTodos()
+        deleteDemoEvents()
+        deleteDemoNotes()
+    }
+    @Transaction suspend fun insertDemoData(
+        productionRows: List<Production>,
+        materialRows: List<MaterialStock>,
+        movementRows: List<MaterialMovement>,
+        financeRows: List<FinanceEntry>,
+        staffRows: List<StaffMember>,
+        inventoryRows: List<InventoryEntry>,
+        todoRows: List<Todo>,
+        noteRows: List<BusinessNote>,
+        eventRows: List<BusinessEvent>
+    ) {
+        productionRows.forEach { addProduction(it) }
+        materialRows.forEach { saveMaterial(it) }
+        movementRows.forEach { addMaterialMovement(it) }
+        financeRows.forEach { addFinance(it) }
+        staffRows.forEach { addStaff(it) }
+        inventoryRows.forEach { addInventory(it) }
+        todoRows.forEach { addTodo(it) }
+        noteRows.forEach { addNote(it) }
+        eventRows.forEach { addEvent(it) }
+    }
     @Transaction suspend fun saveMaterialAndMovements(row: MaterialStock, movements: List<MaterialMovement>) {
         saveMaterial(row)
         movements.forEach { addMaterialMovement(it) }
@@ -311,6 +352,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var eventTime by remember { mutableStateOf("09:00") }
     var eventDuration by remember { mutableStateOf("60") }
     var showEventForm by remember { mutableStateOf(false) }
+    var showRemoveDemoConfirm by remember { mutableStateOf(false) }
+    val demoDataPresent = productions.any { it.note.startsWith("DEMO •") } || materials.any { it.name.startsWith("DEMO •") } || todos.any { it.title.startsWith("DEMO •") } || notes.any { it.title.startsWith("DEMO •") } || events.any { it.title.startsWith("DEMO •") }
     LaunchedEffect(runningSince) {
         while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
     }
@@ -346,6 +389,24 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 dismissButton = {
                     if (!showProfileSetup) TextButton(onClick = { profileNameDraft = managerName; showProfileEditor = false }) { Text("Cancel") }
                 }
+            )
+        }
+        if (showRemoveDemoConfirm) {
+            AlertDialog(
+                onDismissRequest = { showRemoveDemoConfirm = false },
+                title = { Text("Remove sample data?") },
+                text = { Text("This removes only records marked DEMO •. Your actual production, stock, notes, tasks, staff and financial records will remain unchanged.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showRemoveDemoConfirm = false
+                        scope.launch {
+                            runCatching { dao.removeDemoData() }
+                                .onSuccess { android.widget.Toast.makeText(context, "Sample data removed. Your real records were kept.", android.widget.Toast.LENGTH_LONG).show() }
+                                .onFailure { android.widget.Toast.makeText(context, "Could not remove sample data: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                        }
+                    }) { Text("Remove sample data", color = Color(0xFFB45353)) }
+                },
+                dismissButton = { TextButton(onClick = { showRemoveDemoConfirm = false }) { Text("Keep sample data") } }
             )
         }
         if (editingProduction != null) {
@@ -467,6 +528,21 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item {
                             Text("${greetingForNow()}, $managerName 👋", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Navy)
                             Text("Here is your business overview.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+                        }
+                        if (demoDataPresent) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF2E2)), shape = RoundedCornerShape(16.dp)) {
+                                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Science, contentDescription = null, tint = Color(0xFFB96B16))
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("Sample workspace is active", color = Navy, fontWeight = FontWeight.Bold)
+                                            Text("DEMO records are examples, not actual business activity.", color = Color.DarkGray, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        TextButton(onClick = { tab = "Settings" }) { Text("Manage") }
+                                    }
+                                }
+                            }
                         }
                         item {
                             Surface(shape = RoundedCornerShape(24.dp), color = Navy, modifier = Modifier.fillMaxWidth()) {
@@ -605,6 +681,96 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         items(todos.filter { !it.done }.take(4)) { TodoRow(it, { scope.launch { dao.setTodo(it.id, true) } }, { scope.launch { dao.deleteTodo(it.id) } }) }
                     }
                     "Settings" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F4F2))) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Science, contentDescription = null, tint = Teal)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Explore with sample data", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Navy)
+                                    }
+                                    Text("Load a realistic example workspace with production history, material stock and usage, finished stock, reports, tasks, notes, calendar events, staff and sample finance entries. Every example is clearly marked DEMO •.", color = Color.DarkGray, style = MaterialTheme.typography.bodySmall)
+                                    if (!demoDataPresent) {
+                                        Button(onClick = {
+                                            scope.launch {
+                                                runCatching {
+                                                    val now = System.currentTimeMillis()
+                                                    val productionRows = mutableListOf<Production>()
+                                                    val inventoryRows = mutableListOf<InventoryEntry>()
+                                                    val movementRows = mutableListOf<MaterialMovement>()
+                                                    val base = Calendar.getInstance()
+                                                    for (daysAgo in 13 downTo 0) {
+                                                        if (daysAgo % 5 == 1) continue
+                                                        val day = (base.clone() as Calendar).apply {
+                                                            add(Calendar.DAY_OF_YEAR, -daysAgo)
+                                                            set(Calendar.HOUR_OF_DAY, 9)
+                                                            set(Calendar.MINUTE, 0)
+                                                            set(Calendar.SECOND, 0)
+                                                            set(Calendar.MILLISECOND, 0)
+                                                        }
+                                                        val bottles = if (daysAgo == 0) 5000 else 4200 + ((daysAgo * 137) % 800)
+                                                        val damagedCount = if (daysAgo == 0) 230 else 42 + ((daysAgo * 7) % 16)
+                                                        val producedAt = day.timeInMillis
+                                                        productionRows.add(Production(date = producedAt, size = "35cl", bottles = bottles, damaged = damagedCount, durationMinutes = 170 + (daysAgo % 4) * 12, note = "DEMO • Sample production history"))
+                                                        inventoryRows.add(InventoryEntry(bottleSize = "35cl", quantity = bottles - damagedCount, kind = "Production completed", memo = "DEMO • Finished goods from sample production", createdAt = producedAt))
+                                                        movementRows.add(MaterialMovement(materialName = "DEMO • Caps", quantityDelta = -bottles, movementType = "Production consumption", note = "DEMO • Sample production usage", createdAt = producedAt))
+                                                        movementRows.add(MaterialMovement(materialName = "DEMO • Labels", quantityDelta = -bottles, movementType = "Production consumption", note = "DEMO • Sample production usage", createdAt = producedAt))
+                                                        movementRows.add(MaterialMovement(materialName = "DEMO • Bottle preforms", quantityDelta = -bottles, movementType = "Production consumption", note = "DEMO • Sample production usage", createdAt = producedAt))
+                                                        movementRows.add(MaterialMovement(materialName = "DEMO • Shrink film", quantityDelta = -((bottles + 11) / 12), movementType = "Production consumption", note = "DEMO • Sample production usage", createdAt = producedAt))
+                                                    }
+                                                    val capsUsed = productionRows.sumOf { it.bottles }
+                                                    val filmUsed = productionRows.sumOf { (it.bottles + 11) / 12 }
+                                                    val materialRows = listOf(
+                                                        MaterialStock("DEMO • Caps", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs"),
+                                                        MaterialStock("DEMO • Labels", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs"),
+                                                        MaterialStock("DEMO • Bottle preforms", opening = capsUsed + 5000, received = 10000, used = capsUsed, unit = "pcs"),
+                                                        MaterialStock("DEMO • Shrink film", opening = filmUsed + 100, received = 50, used = filmUsed, unit = "packs")
+                                                    )
+                                                    materialRows.forEach { material ->
+                                                        val received = if (material.name == "DEMO • Shrink film") 50 else 10000
+                                                        movementRows.add(MaterialMovement(materialName = material.name, quantityDelta = received, movementType = "Received", note = "DEMO • Sample stock receipt", createdAt = now - 5 * 86400000L))
+                                                    }
+                                                    inventoryRows.add(InventoryEntry(bottleSize = "35cl", quantity = -8500, kind = "Dispatch", memo = "DEMO • Sample finished-goods dispatch", createdAt = now - 2 * 86400000L))
+                                                    inventoryRows.add(InventoryEntry(bottleSize = "35cl", quantity = -6200, kind = "Dispatch", memo = "DEMO • Sample finished-goods dispatch", createdAt = now - 86400000L))
+                                                    val financeRows = listOf(
+                                                        FinanceEntry(kind = "Income", category = "Production proceeds", amount = 185000.0, memo = "DEMO • Example recorded income", createdAt = now - 86400000L),
+                                                        FinanceEntry(kind = "Expense", category = "Packaging materials", amount = 68500.0, memo = "DEMO • Example operating expense", createdAt = now - 2 * 86400000L),
+                                                        FinanceEntry(kind = "Expense", category = "Utilities", amount = 22000.0, memo = "DEMO • Example utility expense", createdAt = now - 3 * 86400000L)
+                                                    )
+                                                    val staffRows = listOf(
+                                                        StaffMember(name = "DEMO • Amina Yusuf", role = "Production operator"),
+                                                        StaffMember(name = "DEMO • Musa Ibrahim", role = "Quality checker")
+                                                    )
+                                                    val todoRows = listOf(
+                                                        Todo(title = "DEMO • Inspect filling machine", dueAt = now + 86400000L),
+                                                        Todo(title = "DEMO • Reconcile packaging stock", dueAt = now + 2 * 86400000L),
+                                                        Todo(title = "DEMO • Review daily production report")
+                                                    )
+                                                    val noteRows = listOf(
+                                                        BusinessNote(title = "DEMO • Sample shift handover", body = "Morning shift completed the 35cl production run. Review the quality alert on the latest record, confirm cap and label balances, and schedule routine machine inspection.", createdAt = now - 86400000L, updatedAt = now)
+                                                    )
+                                                    val eventRows = listOf(
+                                                        BusinessEvent(title = "DEMO • Routine machine maintenance", details = "Example calendar event. Check filling line, seals and safety guards.", startsAt = now + 2 * 86400000L, endsAt = now + 2 * 86400000L + 3600000L)
+                                                    )
+                                                    dao.insertDemoData(productionRows, materialRows, movementRows, financeRows, staffRows, inventoryRows, todoRows, noteRows, eventRows)
+                                                }.onSuccess {
+                                                    android.widget.Toast.makeText(context, "Sample workspace loaded. Open Home, Stock, Reports, Notes and Calendar to explore.", android.widget.Toast.LENGTH_LONG).show()
+                                                }.onFailure {
+                                                    android.widget.Toast.makeText(context, "Could not load sample data: ${it.message}", android.widget.Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        }, modifier = Modifier.fillMaxWidth()) {
+                                            Icon(Icons.Default.PlayCircle, null); Spacer(Modifier.width(8.dp)); Text("Load sample data")
+                                        }
+                                    } else {
+                                        Text("Sample data is currently loaded.", color = Teal, fontWeight = FontWeight.SemiBold)
+                                        OutlinedButton(onClick = { showRemoveDemoConfirm = true }, modifier = Modifier.fillMaxWidth()) {
+                                            Icon(Icons.Default.DeleteSweep, null); Spacer(Modifier.width(8.dp)); Text("Remove sample data")
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         item { Text("Production setup", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
                         item { Text("Configure bottle sizes and pack quantities. Settings are saved on this device.", color = Color.Gray) }
                         item { Text("Bottle sizes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
