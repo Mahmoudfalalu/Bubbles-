@@ -1,0 +1,243 @@
+package com.mahfalalu.bubblesmanager
+
+import android.content.ContentValues
+import android.content.Intent
+import android.os.Bundle
+import android.provider.CalendarContract
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.room.*
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.*
+
+@Entity(tableName = "production")
+data class Production(@PrimaryKey(autoGenerate = true) val id: Long = 0, val date: Long, val size: String, val bottles: Int, val damaged: Int, val durationMinutes: Long, val note: String = "")
+@Entity(tableName = "todos")
+data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val done: Boolean = false, val dueAt: Long? = null)
+@Entity(tableName = "events")
+data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val details: String, val startsAt: Long, val endsAt: Long)
+
+@Dao interface BusinessDao {
+    @Query("SELECT * FROM production ORDER BY date DESC") fun production(): kotlinx.coroutines.flow.Flow<List<Production>>
+    @Insert suspend fun addProduction(row: Production)
+    @Query("SELECT * FROM todos ORDER BY done ASC, id DESC") fun todos(): kotlinx.coroutines.flow.Flow<List<Todo>>
+    @Insert suspend fun addTodo(row: Todo)
+    @Query("UPDATE todos SET done = :done WHERE id = :id") suspend fun setTodo(id: Long, done: Boolean)
+    @Query("DELETE FROM todos WHERE id = :id") suspend fun deleteTodo(id: Long)
+    @Query("SELECT * FROM events ORDER BY startsAt ASC") fun events(): kotlinx.coroutines.flow.Flow<List<BusinessEvent>>
+    @Insert suspend fun addEvent(row: BusinessEvent)
+}
+@Database(entities = [Production::class, Todo::class, BusinessEvent::class], version = 1, exportSchema = false)
+abstract class BubblesDb : RoomDatabase() {
+    abstract fun dao(): BusinessDao
+    companion object {
+        @Volatile private var INSTANCE: BubblesDb? = null
+        fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").build().also { INSTANCE = it }
+        }
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val db = BubblesDb.get(this)
+        setContent { BubblesApp(db) }
+    }
+}
+
+private val Navy = Color(0xFF10243A)
+private val Teal = Color(0xFF00A99D)
+private val Canvas = Color(0xFFF3F7F8)
+private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getDefault())
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun BubblesApp(db: BubblesDb) {
+    val dao = db.dao()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val productions by dao.production().collectAsState(initial = emptyList())
+    val todos by dao.todos().collectAsState(initial = emptyList())
+    val events by dao.events().collectAsState(initial = emptyList())
+    var tab by remember { mutableStateOf("Home") }
+    var runningSince by remember { mutableStateOf<Long?>(null) }
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var bottleCount by remember { mutableStateOf("0") }
+    var damaged by remember { mutableStateOf("0") }
+    var size by remember { mutableStateOf("35cl") }
+    var todoText by remember { mutableStateOf("") }
+    var eventTitle by remember { mutableStateOf("") }
+    var eventDetails by remember { mutableStateOf("") }
+    var eventDate by remember { mutableStateOf("") }
+    var eventTime by remember { mutableStateOf("09:00") }
+    var eventDuration by remember { mutableStateOf("60") }
+    var showEventForm by remember { mutableStateOf(false) }
+    LaunchedEffect(runningSince) {
+        while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
+    }
+    val totalGood = productions.sumOf { (it.bottles - it.damaged).coerceAtLeast(0) }
+    val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
+        Scaffold(containerColor = Canvas, bottomBar = {
+            NavigationBar(containerColor = Color.White) {
+                listOf("Home", "Production", "To-do", "Events", "Reports").forEach { label ->
+                    NavigationBarItem(selected = tab == label, onClick = { tab = label }, icon = {
+                        Icon(when(label) { "Home" -> Icons.Default.Home; "Production" -> Icons.Default.Factory; "To-do" -> Icons.Default.CheckCircle; "Events" -> Icons.Default.Event; else -> Icons.Default.Assessment }, null)
+                    }, label = { Text(label) })
+                }
+            }
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Row(Modifier.fillMaxWidth().background(Navy).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("BUBBLES O²", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+                        Text("Production • Stock • Daily rhythm", color = Color(0xFFB9D8DA), style = MaterialTheme.typography.labelMedium)
+                    }
+                    Surface(shape = RoundedCornerShape(50), color = Teal.copy(alpha = .18f)) { Text("OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color.White, style = MaterialTheme.typography.labelSmall) }
+                }
+                when(tab) {
+                    "Home" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            Surface(shape = RoundedCornerShape(24.dp), color = Navy, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.background(Brush.linearGradient(listOf(Navy, Color(0xFF176B70)))).padding(20.dp)) {
+                                    Text("Today's production overview", color = Color.White.copy(.8f))
+                                    Text(totalGood.toString(), color = Color.White, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+                                    Text("good bottles recorded", color = Color.White.copy(.8f))
+                                    Spacer(Modifier.height(14.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Metric("Production logs", productions.size.toString())
+                                        Metric("Tasks left", todos.count { !it.done }.toString())
+                                        Metric("Events", events.size.toString())
+                                    }
+                                }
+                            }
+                        }
+                        item { Text("Your workday", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                        item {
+                            Card(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(22.dp)) {
+                                Column(Modifier.padding(18.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Timer, null, tint = Teal)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(if (runningSince == null) "Production timer is ready" else "Production in progress", fontWeight = FontWeight.Bold)
+                                    }
+                                    Text(formatDuration(elapsed), Modifier.padding(vertical = 12.dp).scale(scale), style = MaterialTheme.typography.headlineLarge, color = Navy, fontWeight = FontWeight.Bold)
+                                    Button(onClick = { if (runningSince == null) { runningSince = System.currentTimeMillis(); elapsed = 0 } else { runningSince = null; tab = "Production" } }, modifier = Modifier.fillMaxWidth()) {
+                                        Icon(if (runningSince == null) Icons.Default.PlayArrow else Icons.Default.Stop, null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(if (runningSince == null) "Start production" else "Stop & record production")
+                                    }
+                                    if (runningSince != null) Text("Timer continues while you navigate in the app. Stop it in Production to save the session.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                }
+                            }
+                        }
+                        item { Text("Coming up", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        items(events.take(3)) { EventRow(it) }
+                        item { Text("Priority tasks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        items(todos.filter { !it.done }.take(4)) { TodoRow(it, { scope.launch { dao.setTodo(it.id, true) } }, { scope.launch { dao.deleteTodo(it.id) } }) }
+                    }
+                    "Production" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { Text("Production session", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+                        item {
+                            Card(shape = RoundedCornerShape(22.dp)) { Column(Modifier.padding(16.dp)) {
+                                Text(if (runningSince == null) "Ready when you are" else "Session running", color = Teal, fontWeight = FontWeight.Bold)
+                                Text(formatDuration(elapsed), style = MaterialTheme.typography.displaySmall, color = Navy)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = { if (runningSince == null) runningSince = System.currentTimeMillis() }) { Icon(Icons.Default.PlayArrow, null); Text("Start") }
+                                    OutlinedButton(onClick = { if (runningSince != null) { runningSince = null; scope.launch { dao.addProduction(Production(date=System.currentTimeMillis(), size=size, bottles=bottleCount.toIntOrNull() ?: 0, damaged=damaged.toIntOrNull() ?: 0, durationMinutes=elapsed/60)); elapsed=0; bottleCount="0"; damaged="0" } } }) { Icon(Icons.Default.Stop, null); Text("Stop & save") }
+                                }
+                                Text("Session duration is saved with the production record.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            } }
+                        }
+                        item { Text("Record production manually", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        item {
+                            Card(shape = RoundedCornerShape(22.dp)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                var expanded by remember { mutableStateOf(false) }
+                                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                                    OutlinedTextField(size, { size=it }, readOnly=true, label={Text("Bottle size")}, trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded)}, modifier=Modifier.menuAnchor().fillMaxWidth())
+                                    ExposedDropdownMenu(expanded, {expanded=false}) { listOf("35cl","50cl","75cl","1L","Other").forEach { DropdownMenuItem(text={Text(it)}, onClick={ {size=it;expanded=false} }) } }
+                                }
+                                NumberField("Bottles produced", bottleCount) { bottleCount=it }
+                                NumberField("Damaged bottles", damaged) { damaged=it }
+                                Button(onClick = { val n=bottleCount.toIntOrNull() ?: 0; val d=damaged.toIntOrNull() ?: 0; if(n>0 && d<=n) scope.launch { dao.addProduction(Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)); bottleCount="0";damaged="0" } }, modifier=Modifier.fillMaxWidth(), enabled=(bottleCount.toIntOrNull() ?: 0)>0 && (damaged.toIntOrNull() ?: 0) <= (bottleCount.toIntOrNull() ?: 0)) { Text("Save production record") }
+                            } }
+                        }
+                        item { Text("Recent production", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        items(productions.take(30)) { p -> Card { Column(Modifier.padding(14.dp)) { Text("${p.size} • ${p.bottles} bottles • ${p.damaged} damaged", fontWeight=FontWeight.Bold); Text("${dateFmt.format(Date(p.date))} • ${p.durationMinutes} min") } } }
+                    }
+                    "To-do" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { Text("Your task list", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold) }
+                        item { OutlinedTextField(todoText,{todoText=it},label={Text("Add a task")},modifier=Modifier.fillMaxWidth(),singleLine=true,trailingIcon={ IconButton(onClick={ if(todoText.isNotBlank()) scope.launch { dao.addTodo(Todo(title=todoText.trim()));todoText="" } }) { Icon(Icons.Default.Add,"Add task") } }) }
+                        item { Text("${todos.count{it.done}} completed • ${todos.count{!it.done}} remaining", color=Color.Gray) }
+                        items(todos) { t -> TodoRow(t,{scope.launch{dao.setTodo(t.id,!t.done)}},{scope.launch{dao.deleteTodo(t.id)}}) }
+                    }
+                    "Events" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        item { Row(verticalAlignment=Alignment.CenterVertically) { Text("Business calendar",Modifier.weight(1f),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold); FilledTonalIconButton(onClick={showEventForm=!showEventForm}) { Icon(Icons.Default.Add,null) } } }
+                        item { AnimatedVisibility(showEventForm) { Card(shape=RoundedCornerShape(22.dp)) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(eventTitle,{eventTitle=it},label={Text("Event title")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(eventDetails,{eventDetails=it},label={Text("Details")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(eventDate,{eventDate=it},label={Text("Date: YYYY-MM-DD")},modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(eventTime,{eventTime=it},label={Text("Start time: HH:MM")},modifier=Modifier.fillMaxWidth())
+                            NumberField("Duration (minutes)",eventDuration){eventDuration=it}
+                            Button(onClick={
+                                val start=parseDateTime(eventDate,eventTime)
+                                if(eventTitle.isNotBlank() && start!=null) {
+                                    val end=start+(eventDuration.toLongOrNull() ?: 60L)*60000L
+                                    scope.launch { dao.addEvent(BusinessEvent(title=eventTitle,details=eventDetails,startsAt=start,endsAt=end)) }
+                                    val intent=Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE,eventTitle).putExtra(CalendarContract.Events.DESCRIPTION,eventDetails).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,start).putExtra(CalendarContract.EXTRA_EVENT_END_TIME,end)
+                                    runCatching { context.startActivity(intent) }
+                                    eventTitle="";eventDetails="";eventDate="";showEventForm=false
+                                }
+                            },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.CalendarMonth,null); Text("Save event & add to calendar") }
+                        } } } }
+                        items(events) { EventRow(it) }
+                    }
+                    else -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        item { Text("Reports & insights",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item { MetricCard("Total bottles produced",productions.sumOf{it.bottles}.toString()) }
+                        item { MetricCard("Good bottles",totalGood.toString()) }
+                        item { MetricCard("Damaged bottles",productions.sumOf{it.damaged}.toString()) }
+                        item { MetricCard("Tracked production time",formatDuration(productions.sumOf{it.durationMinutes}*60)) }
+                        item { Button(onClick={
+                            val lines=productions.joinToString("\n") { "${dateFmt.format(Date(it.date))}, ${it.size}, ${it.bottles}, damaged ${it.damaged}, ${it.durationMinutes} min" }
+                            val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report").putExtra(Intent.EXTRA_TEXT,"BUBBLES O² MANAGER\nProduction report\n\n$lines\n\nDeveloper: Mahmoud Falalu")
+                            context.startActivity(Intent.createChooser(send,"Share report"))
+                        },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Share,null); Text("Share production summary") } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun Metric(label:String,value:String) { Surface(color=Color.White.copy(.13f),shape=RoundedCornerShape(14.dp)) { Column(Modifier.padding(10.dp)) { Text(value,color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text(label,color=Color.White.copy(.8f),style=MaterialTheme.typography.labelSmall) } } }
+@Composable private fun MetricCard(label:String,value:String) { Card(shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f),color=Color.Gray);Text(value,color=Navy,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) } } }
+@Composable private fun NumberField(label:String,value:String,onChange:(String)->Unit) { OutlinedTextField(value,onChange,label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),singleLine=true) }
+@Composable private fun TodoRow(todo:Todo,onToggle:()->Unit,onDelete:()->Unit) { Card(shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) { Checkbox(todo.done,{onToggle()});Text(todo.title,Modifier.weight(1f),color=if(todo.done) Color.Gray else Navy);IconButton(onClick=onDelete){Icon(Icons.Default.Delete,null,tint=Color.Gray)} } } }
+@Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } } }
+private fun formatDuration(seconds:Long):String { val h=seconds/3600;val m=(seconds%3600)/60;val s=seconds%60;return "%02d:%02d:%02d".format(h,m,s) }
+private fun parseDateTime(date:String,time:String):Long? = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).apply{isLenient=false}.parse("$date $time")!!.time }.getOrNull()
