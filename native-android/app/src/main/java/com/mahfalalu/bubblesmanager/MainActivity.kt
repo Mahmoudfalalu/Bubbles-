@@ -103,6 +103,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val dao = db.dao()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val profilePrefs = remember { context.getSharedPreferences("bubbles_manager_profile", android.content.Context.MODE_PRIVATE) }
+    var managerName by remember { mutableStateOf(profilePrefs.getString("manager_name", "") ?: "") }
+    var profileNameDraft by remember { mutableStateOf(managerName) }
+    var showProfileSetup by remember { mutableStateOf(managerName.isBlank()) }
+    var showProfileEditor by remember { mutableStateOf(false) }
     val productions by dao.production().collectAsState(initial = emptyList())
     val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
@@ -161,6 +166,32 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
+        if (showProfileSetup || showProfileEditor) {
+            AlertDialog(
+                onDismissRequest = { if (!showProfileSetup) showProfileEditor = false },
+                title = { Text(if (showProfileSetup) "Welcome to Bubbles O²" else "Manager profile") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (showProfileSetup) "What should we call you? Your name will personalize your dashboard and stay on this device." else "Update the name shown in your dashboard greeting.")
+                        OutlinedTextField(value = profileNameDraft, onValueChange = { profileNameDraft = it }, label = { Text("Manager's name") }, singleLine = true)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val cleanName = profileNameDraft.trim()
+                        if (cleanName.isNotEmpty()) {
+                            managerName = cleanName
+                            profilePrefs.edit().putString("manager_name", cleanName).apply()
+                            showProfileSetup = false
+                            showProfileEditor = false
+                        }
+                    }, enabled = profileNameDraft.isNotBlank()) { Text("Save profile") }
+                },
+                dismissButton = {
+                    if (!showProfileSetup) TextButton(onClick = { profileNameDraft = managerName; showProfileEditor = false }) { Text("Cancel") }
+                }
+            )
+        }
         Scaffold(containerColor = Canvas, bottomBar = {
             NavigationBar(containerColor = Color.White) {
                 val primaryDestinations = listOf(
@@ -194,8 +225,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             listOf(
                                 "To-do" to Icons.Default.CheckCircle,
                                 "Stock" to Icons.Default.Inventory,
-                                "Team" to Icons.Default.Groups,
-                                "Finance" to Icons.Default.Payments
+                                "Team" to Icons.Default.Groups
                             ).forEach { (label, icon) ->
                                 TextButton(
                                     onClick = { tab = label; showMoreMenu = false },
@@ -221,10 +251,17 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         Text("BUBBLES O²", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
                         Text("Production • Stock • Daily rhythm", color = Color(0xFFB9D8DA), style = MaterialTheme.typography.labelMedium)
                     }
+                    IconButton(onClick = { profileNameDraft = managerName; showProfileEditor = true }) {
+                        Icon(Icons.Default.AccountCircle, contentDescription = "Edit manager profile", tint = Color.White)
+                    }
                     Surface(shape = RoundedCornerShape(50), color = Orange.copy(alpha = .20f)) { Text("OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color.White, style = MaterialTheme.typography.labelSmall) }
                 }
                 when(tab) {
                     "Home" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            Text("${greetingForNow()}, $managerName 👋", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Navy)
+                            Text("Here is your business overview.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+                        }
                         item {
                             Surface(shape = RoundedCornerShape(24.dp), color = Navy, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.background(Brush.linearGradient(listOf(Navy, Teal))).padding(20.dp)) {
@@ -408,3 +445,5 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
 @Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } } }
 private fun formatDuration(seconds:Long):String { val h=seconds/3600;val m=(seconds%3600)/60;val s=seconds%60;return "%02d:%02d:%02d".format(h,m,s) }
 private fun parseDateTime(date:String,time:String):Long? = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).apply{isLenient=false}.parse("$date $time")!!.time }.getOrNull()
+
+private fun greetingForNow(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
