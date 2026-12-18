@@ -2,6 +2,7 @@ package com.mahfalalu.bubblesmanager
 
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.provider.CalendarContract
 import androidx.activity.ComponentActivity
@@ -15,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,6 +41,8 @@ import java.util.*
 
 @Entity(tableName = "production")
 data class Production(@PrimaryKey(autoGenerate = true) val id: Long = 0, val date: Long, val size: String, val bottles: Int, val damaged: Int, val durationMinutes: Long, val note: String = "", val deletedAt: Long? = null)
+@Entity(tableName = "notes")
+data class BusinessNote(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val body: String, val attachmentPath: String? = null, val createdAt: Long = System.currentTimeMillis(), val updatedAt: Long = System.currentTimeMillis())
 @Entity(tableName = "todos")
 data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val done: Boolean = false, val dueAt: Long? = null)
 @Entity(tableName = "material_movements")
@@ -67,6 +72,10 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
         movements.forEach { addMaterialMovement(it) }
         addInventory(finishedStock)
     }
+    @Query("SELECT * FROM notes ORDER BY updatedAt DESC") fun notes(): kotlinx.coroutines.flow.Flow<List<BusinessNote>>
+    @Insert suspend fun addNote(note: BusinessNote): Long
+    @Query("UPDATE notes SET title=:title, body=:body, attachmentPath=:attachmentPath, updatedAt=:updatedAt WHERE id=:id") suspend fun updateNote(id:Long,title:String,body:String,attachmentPath:String?,updatedAt:Long=System.currentTimeMillis())
+    @Query("DELETE FROM notes WHERE id=:id") suspend fun deleteNote(id:Long)
     @Query("SELECT * FROM todos ORDER BY done ASC, id DESC") fun todos(): kotlinx.coroutines.flow.Flow<List<Todo>>
     @Insert suspend fun addTodo(row: Todo)
     @Query("UPDATE todos SET done = :done WHERE id = :id") suspend fun setTodo(id: Long, done: Boolean)
@@ -96,7 +105,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
         movements.forEach { addMaterialMovement(it) }
     }
 }
-@Database(entities = [Production::class, Todo::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 4, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 5, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
@@ -110,9 +119,14 @@ abstract class BubblesDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE production ADD COLUMN deletedAt INTEGER")
             }
         }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, attachmentPath TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+            }
+        }
         @Volatile private var INSTANCE: BubblesDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
         }
     }
 }
@@ -163,6 +177,21 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
         }
     }
     val todos by dao.todos().collectAsState(initial = emptyList())
+    val notes by dao.notes().collectAsState(initial = emptyList())
+    var noteTitle by remember { mutableStateOf("") }
+    var noteBody by remember { mutableStateOf("") }
+    var noteAttachment by remember { mutableStateOf<String?>(null) }
+    var editingNoteId by remember { mutableStateOf<Long?>(null) }
+    val noteImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val folder = java.io.File(context.filesDir, "notes").apply { mkdirs() }
+                val target = java.io.File(folder, "note-${System.currentTimeMillis()}.img")
+                context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { output -> input.copyTo(output) } } ?: error("Cannot read selected image")
+                noteAttachment = target.absolutePath
+            }.onFailure { android.widget.Toast.makeText(context, "Image attachment failed: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val events by dao.events().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf("Home") }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -314,7 +343,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 "Stock" to Icons.Default.Inventory,
                                 "Team" to Icons.Default.Groups,
                                 "Settings" to Icons.Default.Settings,
-                                "Recycle bin" to Icons.Default.Delete
+                                "Recycle bin" to Icons.Default.Delete,
+                                "Notes" to Icons.Default.Description
                             ).forEach { (label, icon) ->
                                 TextButton(
                                     onClick = { tab = label; showMoreMenu = false },
@@ -580,6 +610,43 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { Text("Deleted production records stay here until you restore or permanently delete them.", color=Color.Gray) }
                         if(deletedProductions.isEmpty()) item { Text("The recycle bin is empty.", color=Color.Gray, modifier=Modifier.padding(vertical=24.dp)) }
                         items(deletedProductions, key={it.id}) { p -> Card { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.size} • ${p.bottles} bottles • ${p.damaged} damaged", fontWeight=FontWeight.Bold); Text("${dateFmt.format(Date(p.date))} • Deleted ${p.deletedAt?.let { dateFmt.format(Date(it)) } ?: ""}") }; TextButton(onClick={scope.launch { dao.restoreProduction(p.id) }}) { Text("Restore") }; IconButton(onClick={scope.launch { dao.permanentlyDeleteProduction(p.id) }}) { Icon(Icons.Default.DeleteForever, contentDescription="Delete permanently", tint=Color.Red) } } } }
+                    }
+                    "Notes" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { Text("Business notes", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold) }
+                        item { Text("Keep production observations, maintenance notes, reminders and attach photos. Attachments are copied into private app storage.", color=Color.Gray) }
+                        item { OutlinedTextField(noteTitle,{noteTitle=it},label={Text("Note title")},modifier=Modifier.fillMaxWidth(),singleLine=true) }
+                        item { OutlinedTextField(noteBody,{noteBody=it},label={Text("Write your note")},modifier=Modifier.fillMaxWidth(),minLines=4) }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+                            OutlinedButton(onClick={noteImagePicker.launch("image/*")}) { Icon(Icons.Default.AddPhotoAlternate,null); Spacer(Modifier.width(6.dp)); Text(if(noteAttachment==null) "Attach photo" else "Change photo") }
+                            if(noteAttachment!=null) Text("Photo attached",color=Teal)
+                        } }
+                        item { Button(onClick={
+                            if(noteTitle.isNotBlank() || noteBody.isNotBlank()) scope.launch {
+                                val title=noteTitle.trim().ifBlank { "Untitled note" }
+                                val id=editingNoteId
+                                if(id==null) dao.addNote(BusinessNote(title=title,body=noteBody.trim(),attachmentPath=noteAttachment))
+                                else dao.updateNote(id,title,noteBody.trim(),noteAttachment)
+                                noteTitle="";noteBody="";noteAttachment=null;editingNoteId=null
+                            } else android.widget.Toast.makeText(context,"Enter a title or note",android.widget.Toast.LENGTH_SHORT).show()
+                        },modifier=Modifier.fillMaxWidth()) { Text(if(editingNoteId==null) "Save note" else "Update note") } }
+                        if(editingNoteId!=null) item { TextButton(onClick={editingNoteId=null;noteTitle="";noteBody="";noteAttachment=null}) { Text("Cancel editing") } }
+                        item { Divider(); Text("Saved notes (${notes.size})",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
+                        if(notes.isEmpty()) item { Text("No notes yet.",color=Color.Gray) }
+                        items(notes,key={it.id}) { note -> Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Text(note.title,fontWeight=FontWeight.Bold,color=Navy,style=MaterialTheme.typography.titleMedium)
+                            Text(dateFmt.format(Date(note.updatedAt)),color=Teal,style=MaterialTheme.typography.labelSmall)
+                            if(note.body.isNotBlank()) Text(note.body)
+                            val path=note.attachmentPath
+                            if(path!=null) {
+                                val bitmap=remember(path) { runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
+                                if(bitmap!=null) Image(bitmap=bitmap,contentDescription="Attached note photo",modifier=Modifier.fillMaxWidth().heightIn(max=220.dp))
+                                else Text("Photo attachment unavailable",color=Color.Gray)
+                            }
+                            Row(horizontalArrangement=Arrangement.End,modifier=Modifier.fillMaxWidth()) {
+                                TextButton(onClick={editingNoteId=note.id;noteTitle=note.title;noteBody=note.body;noteAttachment=note.attachmentPath}) { Icon(Icons.Default.Edit,null); Text("Edit") }
+                                TextButton(onClick={scope.launch { dao.deleteNote(note.id);note.attachmentPath?.let { java.io.File(it).delete() }; if(editingNoteId==note.id){editingNoteId=null;noteTitle="";noteBody="";noteAttachment=null} }}) { Icon(Icons.Default.DeleteOutline,null,tint=Color.Red); Text("Delete",color=Color.Red) }
+                            }
+                        } } }
                     }
                     "To-do" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { Text("Your task list", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold) }
