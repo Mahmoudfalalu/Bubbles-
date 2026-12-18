@@ -527,15 +527,29 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 )
             }
             Column(Modifier.fillMaxSize().padding(padding)) {
-                Row(Modifier.fillMaxWidth().background(Navy).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(BubblesDesign.ink, BubblesDesign.navy, BubblesDesign.teal)))
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("BUBBLES O²", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-                        Text("Production • Stock • Daily rhythm", color = Color(0xFFB9D8DA), style = MaterialTheme.typography.labelMedium)
+                        Text("PRODUCTION MANAGEMENT", color = Color(0xFFB9D8DA), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
-                    IconButton(onClick = { profileNameDraft = managerName; showProfileEditor = true }) {
-                        Icon(Icons.Default.AccountCircle, contentDescription = "Edit manager profile", tint = Color.White)
+                    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = .13f)) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(7.dp).background(Color(0xFF77D7A5), RoundedCornerShape(50)))
+                            Spacer(Modifier.width(6.dp))
+                            Text("OFFLINE READY", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
                     }
-                    Surface(shape = RoundedCornerShape(50), color = Orange.copy(alpha = .20f)) { Text("OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color.White, style = MaterialTheme.typography.labelSmall) }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = .16f)) {
+                        IconButton(onClick = { profileNameDraft = managerName; showProfileEditor = true }) {
+                            Text(managerName.firstOrNull()?.uppercase() ?: "M", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
                 when(tab) {
                     "Home" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -553,8 +567,28 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             }
                         }
                         item {
-                            Text("${greetingForNow()}, $managerName 👋", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Navy)
-                            Text("Here is your business overview.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(22.dp),
+                                colors = CardDefaults.cardColors(containerColor = BubblesDesign.surface)
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(shape = RoundedCornerShape(17.dp), color = BubblesDesign.teal.copy(alpha = .10f)) {
+                                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                            Text(managerName.firstOrNull()?.uppercase() ?: "M", color = BubblesDesign.teal, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("${greetingForNow()}, $managerName", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = BubblesDesign.ink)
+                                        Text("Your operations at a glance", style = MaterialTheme.typography.bodySmall, color = BubblesDesign.muted)
+                                    }
+                                    Icon(Icons.Default.WbSunny, contentDescription = null, tint = BubblesDesign.orange)
+                                }
+                            }
                         }
                         if (demoDataPresent) {
                             item {
@@ -703,10 +737,20 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 }
                             }
                         }
-                        item { MetricCard("Good bottles today", insights.goodBottlesToday.toString()) }
-                        item { MetricCard("Overall damage rate", "%.1f%%".format(insights.damageRatePercent)) }
-                        item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
-                        item { MetricCard("Good bottles this week", insights.goodBottlesThisWeek.toString()) }
+                        item {
+                            DashboardMetricPair(
+                                "Good bottles today", insights.goodBottlesToday.toString(),
+                                "Damage rate", "%.1f%%".format(insights.damageRatePercent),
+                                Icons.Default.LocalDrink, Icons.Default.Verified
+                            )
+                        }
+                        item {
+                            DashboardMetricPair(
+                                "Good bottles / hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "—",
+                                "Good bottles this week", insights.goodBottlesThisWeek.toString(),
+                                Icons.Default.Speed, Icons.Default.CalendarViewWeek
+                            )
+                        }
                         productionQualityAlert?.let { alert ->
                             item {
                                 Card(
@@ -1387,6 +1431,36 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
             confirmButton = { TextButton(onClick = { confirmRestoreBackup = false; restoreBackupLauncher.launch(arrayOf("application/zip")) }) { Text("Choose backup") } },
             dismissButton = { TextButton(onClick = { confirmRestoreBackup = false }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable private fun DashboardMetricPair(
+    firstLabel: String,
+    firstValue: String,
+    secondLabel: String,
+    secondValue: String,
+    firstIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    secondIcon: androidx.compose.ui.graphics.vector.ImageVector
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(Triple(firstLabel, firstValue, firstIcon), Triple(secondLabel, secondValue, secondIcon)).forEach { (label, value, icon) ->
+            Card(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = BubblesDesign.surface)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Surface(shape = RoundedCornerShape(11.dp), color = BubblesDesign.teal.copy(alpha = .10f)) {
+                        Icon(icon, contentDescription = null, tint = BubblesDesign.teal, modifier = Modifier.padding(8.dp).size(19.dp))
+                    }
+                    Text(value, color = BubblesDesign.ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(label, color = BubblesDesign.muted, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
     }
 }
 
