@@ -141,7 +141,7 @@ object AdvancedTools {
                         val entry = zip.nextEntry ?: break
                         entries++
                         require(entries <= 500) { "Backup contains too many files" }
-                        val name = entry.name.replace('\\\\', '/')
+                        val name = entry.name.replace('\\', '/')
                         require(!name.startsWith("/") && !name.split('/').any { it == ".." || it.isBlank() }) { "Unsafe backup path" }
                         val allowed = name == "BACKUP_INFO.txt" ||
                             name == "database/bubbles_business.db" ||
@@ -187,8 +187,8 @@ object AdvancedTools {
             val rollbackNotes = java.io.File(rollback, "notes")
             BubblesDb.closeInstance()
             if (liveDb.exists()) liveDb.copyTo(rollbackDb, overwrite = true)
-            livePrefs.copyRecursively(rollbackPrefs, overwrite = true)
-            liveNotes.copyRecursively(rollbackNotes, overwrite = true)
+            if (livePrefs.exists()) livePrefs.copyRecursively(rollbackPrefs, overwrite = true)
+            if (liveNotes.exists()) liveNotes.copyRecursively(rollbackNotes, overwrite = true)
             try {
                 liveDb.parentFile?.mkdirs()
                 dbFile.copyTo(liveDb, overwrite = true)
