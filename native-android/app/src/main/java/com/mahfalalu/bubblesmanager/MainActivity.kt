@@ -317,6 +317,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val totalGood = productions.sumOf { (it.bottles - it.damaged).coerceAtLeast(0) }
     val insights = remember(productions, materials, dailyTarget) { calculateProductionInsights(productions, materials, dailyTarget.toIntOrNull()) }
     val productionForecast = remember(productions) { forecastNextProductionDay(productions) }
+    val productionQualityAlert = remember(productions) { detectProductionQualityAlert(productions) }
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
@@ -523,6 +524,25 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { MetricCard("Overall damage rate", "%.1f%%".format(insights.damageRatePercent)) }
                         item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
                         item { MetricCard("Good bottles this week", insights.goodBottlesThisWeek.toString()) }
+                        productionQualityAlert?.let { alert ->
+                            item {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF2E2))
+                                ) {
+                                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
+                                        Icon(Icons.Default.WarningAmber, contentDescription = null, tint = Color(0xFFB96B16))
+                                        Spacer(Modifier.width(10.dp))
+                                        Column {
+                                            Text("Production quality anomaly", fontWeight = FontWeight.Bold, color = Navy)
+                                            Text(alert.message, color = Navy, style = MaterialTheme.typography.bodyMedium)
+                                            Text("Statistical alert • verify the source records", color = Color.DarkGray, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         item { Text("Manager decision signals", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
                         items(productionDecisionPrompts(insights)) { message ->
                             Card(
