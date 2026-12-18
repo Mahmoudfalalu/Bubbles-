@@ -56,6 +56,9 @@ data class StaffMember(@PrimaryKey(autoGenerate = true) val id: Long = 0, val na
 @Entity(tableName = "inventory")
 data class InventoryEntry(@PrimaryKey(autoGenerate = true) val id: Long = 0, val bottleSize: String, val quantity: Int, val kind: String, val memo: String, val createdAt: Long)
 
+@Entity(tableName = "production_audit", indices = [Index(value = ["productionId"]), Index(value = ["changedAt"])])
+data class ProductionAudit(@PrimaryKey(autoGenerate = true) val id: Long = 0, val productionId: Long, val action: String, val beforeSnapshot: String, val afterSnapshot: String, val changedAt: Long = System.currentTimeMillis(), val actor: String = "Manager")
+
 @Entity(tableName = "events")
 data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val details: String, val startsAt: Long, val endsAt: Long)
 
@@ -85,7 +88,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("DELETE FROM todos WHERE id = :id") suspend fun deleteTodo(id: Long)
     @Query("SELECT * FROM events ORDER BY startsAt ASC") fun events(): kotlinx.coroutines.flow.Flow<List<BusinessEvent>>
     @Insert suspend fun addEvent(row: BusinessEvent)
-    @Query("DELETE FROM production WHERE id = :id") suspend fun deleteProduction(id: Long)
+    @Query("SELECT * FROM production WHERE id = :id AND deletedAt IS NULL LIMIT 1") suspend fun productionById(id: Long): Production?\n    @Insert suspend fun addProductionAudit(row: ProductionAudit)\n    @Query("SELECT * FROM production_audit WHERE productionId = :productionId ORDER BY changedAt DESC") suspend fun productionAudit(productionId: Long): List<ProductionAudit>\n    @Query("DELETE FROM production WHERE id = :id") suspend fun deleteProduction(id: Long)
     @Query("UPDATE production SET bottles=:bottles, damaged=:damaged, size=:size, note=:note WHERE id=:id AND deletedAt IS NULL") suspend fun updateProduction(id:Long,bottles:Int,damaged:Int,size:String,note:String)
     @Query("SELECT COALESCE(SUM(quantity), 0) FROM inventory WHERE bottleSize = :size")
     suspend fun finishedStockBalance(size: String): Int
@@ -158,7 +161,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
         movements.forEach { addMaterialMovement(it) }
     }
 }
-@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 8, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class, ProductionAudit::class], version = 9, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
@@ -194,10 +197,10 @@ abstract class BubblesDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE materials ADD COLUMN minimumStock INTEGER NOT NULL DEFAULT 0")
             }
         }
-        @Volatile private var INSTANCE: BubblesDb? = null
+        val MIGRATION_8_9 = object : Migration(8, 9) {\n            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {\n                db.execSQL("CREATE TABLE IF NOT EXISTS production_audit (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, productionId INTEGER NOT NULL, action TEXT NOT NULL, beforeSnapshot TEXT NOT NULL, afterSnapshot TEXT NOT NULL, changedAt INTEGER NOT NULL, actor TEXT NOT NULL)")\n                db.execSQL("CREATE INDEX IF NOT EXISTS index_production_audit_productionId ON production_audit(productionId)")\n                db.execSQL("CREATE INDEX IF NOT EXISTS index_production_audit_changedAt ON production_audit(changedAt)")\n            }\n        }\n        @Volatile private var INSTANCE: BubblesDb? = null
         fun closeInstance() = synchronized(this) { INSTANCE?.close(); INSTANCE = null }
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { INSTANCE = it }
         }
     }
 }
