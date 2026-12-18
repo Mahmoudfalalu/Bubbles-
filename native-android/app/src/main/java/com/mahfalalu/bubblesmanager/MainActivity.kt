@@ -57,6 +57,9 @@ data class StaffMember(@PrimaryKey(autoGenerate = true) val id: Long = 0, val na
 @Entity(tableName = "inventory")
 data class InventoryEntry(@PrimaryKey(autoGenerate = true) val id: Long = 0, val bottleSize: String, val quantity: Int, val kind: String, val memo: String, val createdAt: Long)
 
+@Entity(tableName = "production_session_receipts")
+data class ProductionSessionReceipt(@PrimaryKey val sessionToken: String, val productionId: Long)
+
 @Entity(tableName = "production_audit", indices = [Index(value = ["productionId"]), Index(value = ["changedAt"])])
 data class ProductionAudit(@PrimaryKey(autoGenerate = true) val id: Long = 0, val productionId: Long, val action: String, val beforeSnapshot: String, val afterSnapshot: String, val changedAt: Long = System.currentTimeMillis(), val actor: String = "Manager")
 
@@ -70,6 +73,18 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("UPDATE production SET deletedAt = NULL WHERE id = :id AND deletedAt IS NOT NULL") suspend fun restoreProduction(id: Long)
     @Query("DELETE FROM production WHERE id = :id AND deletedAt IS NOT NULL") suspend fun permanentlyDeleteProduction(id: Long)
     @Insert suspend fun addProduction(row: Production): Long
+    @Query("SELECT * FROM production_session_receipts WHERE sessionToken = :token LIMIT 1") suspend fun productionReceipt(token: String): ProductionSessionReceipt?
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun addProductionReceipt(receipt: ProductionSessionReceipt)
+    @Transaction suspend fun recordProductionSessionOnce(sessionToken: String, row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>, finishedStock: InventoryEntry): Long {
+        require(sessionToken.isNotBlank()) { "Production session token is required." }
+        productionReceipt(sessionToken)?.let { return it.productionId }
+        val productionId = addProduction(row)
+        updatedMaterials.forEach { saveMaterial(it) }
+        movements.forEach { addMaterialMovement(it.copy(productionId = productionId)) }
+        addInventory(finishedStock)
+        addProductionReceipt(ProductionSessionReceipt(sessionToken, productionId))
+        return productionId
+    }
     @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>, finishedStock: InventoryEntry): Long {
         val productionId = addProduction(row)
         updatedMaterials.forEach { saveMaterial(it) }
@@ -177,7 +192,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
         movements.forEach { addMaterialMovement(it) }
     }
 }
-@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class, ProductionAudit::class], version = 9, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessNote::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class, ProductionAudit::class, ProductionSessionReceipt::class], version = 10, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
@@ -220,10 +235,15 @@ abstract class BubblesDb : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_production_audit_changedAt ON production_audit(changedAt)")
             }
         }
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS production_session_receipts (sessionToken TEXT NOT NULL PRIMARY KEY, productionId INTEGER NOT NULL)")
+            }
+        }
         @Volatile private var INSTANCE: BubblesDb? = null
         fun closeInstance() = synchronized(this) { INSTANCE?.close(); INSTANCE = null }
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { INSTANCE = it }
         }
     }
 }
@@ -410,6 +430,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var inventoryPackSize by remember { mutableStateOf(12) }
     var runningSince by remember { mutableStateOf<Long?>(null) }
     var sessionStartedAt by remember { mutableStateOf<Long?>(null) }
+    var sessionToken by remember { mutableStateOf<String?>(null) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var bottleCount by remember { mutableStateOf("0") }
     var damaged by remember { mutableStateOf("0") }
@@ -432,6 +453,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
             val json = org.json.JSONObject(saved)
             runningSince = json.optLong("runningSince").takeIf { it > 0L }
             sessionStartedAt = json.optLong("sessionStartedAt").takeIf { it > 0L }
+            sessionToken = json.optString("sessionToken").takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
             bottleCount = json.optString("bottleCount", "0")
             damaged = json.optString("damaged", "0")
             size = json.optString("size", "35cl")
@@ -442,7 +464,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
         sessionHydrated = true
         scope.launch { dao.ensureDefaultMaterials() }
     }
-    LaunchedEffect(sessionHydrated, runningSince, sessionStartedAt, bottleCount, damaged, size, productionConsumption) {
+    LaunchedEffect(sessionHydrated, runningSince, sessionStartedAt, sessionToken, bottleCount, damaged, size, productionConsumption) {
         if (sessionHydrated) {
             if (runningSince == null) profilePrefs.edit().remove("active_production_session").apply()
             else {
@@ -451,6 +473,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 val snapshot = org.json.JSONObject()
                     .put("runningSince", runningSince)
                     .put("sessionStartedAt", sessionStartedAt ?: runningSince)
+                    .put("sessionToken", sessionToken ?: java.util.UUID.randomUUID().toString().also { sessionToken = it })
                     .put("bottleCount", bottleCount)
                     .put("damaged", damaged)
                     .put("size", size)
@@ -977,7 +1000,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                         Text(if (runningSince == null) "Production timer is ready" else "Production in progress", fontWeight = FontWeight.Bold)
                                     }
                                     Text(formatDuration(elapsed), Modifier.padding(vertical = 12.dp).scale(scale), style = MaterialTheme.typography.headlineLarge, color = Navy, fontWeight = FontWeight.Bold)
-                                    Button(onClick = { if (runningSince == null) { runningSince = System.currentTimeMillis(); elapsed = 0 } else { tab = "Production" } }, modifier = Modifier.fillMaxWidth()) {
+                                    Button(onClick = { if (runningSince == null) { runningSince = System.currentTimeMillis(); sessionStartedAt = runningSince; sessionToken = java.util.UUID.randomUUID().toString(); elapsed = 0 } else { tab = "Production" } }, modifier = Modifier.fillMaxWidth()) {
                                         Icon(if (runningSince == null) Icons.Default.PlayArrow else Icons.Default.Stop, null)
                                         Spacer(Modifier.width(8.dp))
                                         Text(if (runningSince == null) "Start production" else "Stop & record production")
@@ -1204,9 +1227,9 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                     Button(onClick={if(runningSince==null){sessionStartedAt=System.currentTimeMillis();elapsed=0;runningSince=sessionStartedAt}},enabled=runningSince==null){Icon(Icons.Default.PlayArrow,null);Text("Start")}
                                     OutlinedButton(onClick={val produced=bottleCount.toIntOrNull()?:0;val bad=damaged.toIntOrNull()?:0;val req=materials.associate{it.name to(productionConsumption[it.name]?.toIntOrNull()?:0)};val insufficient=materials.firstOrNull{(req[it.name]?:0)>(it.opening+it.received-it.used-it.damaged)}
-                                        if(runningSince!=null&&!sessionSaving&&produced>0&&bad in 0..produced&&insufficient==null){val row=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=bad,durationMinutes=(elapsed/60).coerceAtLeast(1));val updated=materials.mapNotNull{m->val q=req[m.name]?:0;if(q>0)m.copy(used=m.used+q)else null};val moves=updated.map{m->MaterialMovement(materialName=m.name,quantityDelta=-(req[m.name]?:0),movementType="Production consumption",note="Consumed during production")};sessionSaving=true;scope.launch{runCatching{dao.recordProductionAndConsume(row,updated,moves,InventoryEntry(bottleSize=size,quantity=produced-bad,kind="Production completed",memo="Automatically added from production record",createdAt=row.date))}.onSuccess{runningSince=null;sessionStartedAt=null;elapsed=0;bottleCount="0";damaged="0";productionConsumption=emptyMap();android.widget.Toast.makeText(context,"Production session saved",android.widget.Toast.LENGTH_SHORT).show()}.onFailure{android.widget.Toast.makeText(context,"Save failed: ${it.message}",android.widget.Toast.LENGTH_LONG).show()}.also{sessionSaving=false}}}
+                                        if(runningSince!=null&&!sessionSaving&&produced>0&&bad in 0..produced&&insufficient==null){val row=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=bad,durationMinutes=(elapsed/60).coerceAtLeast(1));val updated=materials.mapNotNull{m->val q=req[m.name]?:0;if(q>0)m.copy(used=m.used+q)else null};val moves=updated.map{m->MaterialMovement(materialName=m.name,quantityDelta=-(req[m.name]?:0),movementType="Production consumption",note="Consumed during production")};sessionSaving=true;scope.launch{runCatching{dao.recordProductionSessionOnce(sessionToken ?: error("Session recovery token is missing. Please discard and restart this session."),row,updated,moves,InventoryEntry(bottleSize=size,quantity=produced-bad,kind="Production completed",memo="Automatically added from production record",createdAt=row.date))}.onSuccess{runningSince=null;sessionStartedAt=null;sessionToken=null;elapsed=0;bottleCount="0";damaged="0";productionConsumption=emptyMap();android.widget.Toast.makeText(context,"Production session saved",android.widget.Toast.LENGTH_SHORT).show()}.onFailure{android.widget.Toast.makeText(context,"Save failed: ${it.message}",android.widget.Toast.LENGTH_LONG).show()}.also{sessionSaving=false}}}
                                         else if(insufficient!=null)android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show() else android.widget.Toast.makeText(context,"Enter valid total and damaged bottle quantities",android.widget.Toast.LENGTH_LONG).show()},enabled=runningSince!=null&&!sessionSaving){if(sessionSaving)CircularProgressIndicator(Modifier.size(18.dp),strokeWidth=2.dp)else Icon(Icons.Default.Stop,null);Text(if(sessionSaving)"Saving…" else "Stop & save")}
-                                    OutlinedButton(onClick={runningSince=null;sessionStartedAt=null;elapsed=0;bottleCount="0";damaged="0";productionConsumption=emptyMap()},enabled=runningSince!=null&&!sessionSaving){Icon(Icons.Default.DeleteOutline,null);Text("Discard")}
+                                    OutlinedButton(onClick={runningSince=null;sessionStartedAt=null;sessionToken=null;elapsed=0;bottleCount="0";damaged="0";productionConsumption=emptyMap()},enabled=runningSince!=null&&!sessionSaving){Icon(Icons.Default.DeleteOutline,null);Text("Discard")}
                                 }
                                 Text("Stop & save records the session. Discard clears it without creating a production record.",style=MaterialTheme.typography.bodySmall,color=Color.Gray)
                                 if (materials.isNotEmpty()) {
