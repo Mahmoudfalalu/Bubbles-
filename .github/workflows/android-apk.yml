@@ -39,6 +39,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Check release-signing configuration
+        if: github.event_name != 'pull_request'
         id: signing
         shell: bash
         env:
