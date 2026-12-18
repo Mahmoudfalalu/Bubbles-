@@ -17,14 +17,17 @@ Native Kotlin + Jetpack Compose rebuild. Offline-first Room database; no Metro s
 - Staff directory with active/inactive status
 - Production, packaging and finance summary cards
 - Android share sheet for production summary
-- PDF and CSV production exports through Android's system file picker
+- Daily and custom date-range production reports (start/end dates, today and all-records controls)
+- PDF exports include selected-period production records, totals, damage and manager notes
+- Save/download report PDFs through Android's system file picker and share generated PDFs with other apps
+- CSV production exports through Android's system file picker
 - Animated session card, Material 3 components and responsive Compose layout
 
 ## Additional native utilities (not yet wired into the UI)
 - Hashed optional PIN creation/verification helpers
 - Biometric prompt helper
 - One-time and recurring WorkManager reminder helpers
-- Database file backup helper
+- Full backup/restore utilities with database integrity checks, app preferences and note-photo attachments
 
 These utilities are not presented as finished user-facing features until the corresponding setup, recovery, permission and error-handling screens are integrated and tested.
 
@@ -36,7 +39,7 @@ These utilities are not presented as finished user-facing features until the cor
 - Add editing/deletion and audit-safe correction flows for production, finance, stock and event records
 - Implement per-bottle-size stock reconciliation; prevent negative balances and duplicate dispatch/sales counting
 - Add persisted production configuration migration and export/import of manager settings
-- Add date filters, period comparisons, expense categories and downloadable full business reports
+- Add period comparisons, expense categories and downloadable full business reports
 - Add Room migrations and automated database, calculation, export and UI tests
 - Test on physical Android devices and API levels 23–35
 
