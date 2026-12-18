@@ -550,7 +550,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     )
                 }
                 NavigationBarItem(
-                    selected = showMoreMenu || tab in listOf("Stock", "To-do", "Finance", "Team"),
+                    selected = showMoreMenu || tab in listOf("Stock", "Material history", "Stock ledger", "To-do", "Finance", "Team"),
                     onClick = { showMoreMenu = true },
                     icon = { Icon(Icons.Default.GridView, contentDescription = "More") },
                     label = { Text("More") }
@@ -566,6 +566,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             listOf(
                                 "To-do" to Icons.Default.CheckCircle,
                                 "Stock" to Icons.Default.Inventory,
+                                "Material history" to Icons.Default.History,
+                                "Stock ledger" to Icons.Default.ReceiptLong,
                                 "Team" to Icons.Default.Groups,
                                 "Settings" to Icons.Default.Settings,
                                 "Recycle bin" to Icons.Default.Delete,
@@ -1312,19 +1314,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 Text("No materials are at or below their configured reorder levels.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        items(materials) { m ->
-                            val balance = m.opening + m.received - m.used - m.damaged
-                            val low = m.minimumStock > 0 && balance <= m.minimumStock
-                            MetricCard(m.name, "$balance ${m.unit} remaining" + if (low) " • REORDER" else "")
-                        }
-                        item { Divider(); Text("Material movement history",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
-                        items(materialMovements) { movement ->
-                            Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                Text(movement.materialName+" • "+(if(movement.quantityDelta>0) "+" else "")+movement.quantityDelta+" "+(materials.firstOrNull { it.name == movement.materialName }?.unit ?: ""), fontWeight=FontWeight.Bold, color=if(movement.quantityDelta>=0) Teal else Color(0xFFB45353))
-                                Text(movement.movementType+" • "+dateFmt.format(Date(movement.createdAt)), color=Color.Gray)
-                                if(movement.note.isNotBlank()) Text(movement.note, color=Color.Gray)
-                            } }
-                        }
+                        items(materials) { m -> val balance=m.opening+m.received-m.used-m.damaged;val low=m.minimumStock>0&&balance<=m.minimumStock;Card{Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(m.name,fontWeight=FontWeight.Bold,color=Navy);Text("$balance ${m.unit} remaining"+(if(low)" • REORDER" else ""),color=if(low)Color(0xFFB45353)else Teal)};IconButton(onClick={confirmDeleteMaterial=m},enabled=balance==0){Icon(Icons.Default.DeleteOutline,contentDescription="Delete material",tint=if(balance==0)Color(0xFFB45353)else Color.LightGray)}}}}
+                        item { OutlinedButton(onClick={tab="Material history"},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.History,null);Spacer(Modifier.width(8.dp));Text("Open full material movement history")} }
                         item { Divider(); Text("Finished-product stock",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
                         items(bottleSizes) { bottle ->
                             val balance=inventory.filter { it.bottleSize.equals(bottle,true) }.sumOf { it.quantity }
@@ -1333,7 +1324,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 if(packOptions.isNotEmpty()) Text(packOptions.sorted().joinToString("  •  ") { pack -> "${balance / pack} full packs of $pack" },color=Color.Gray,style=MaterialTheme.typography.bodySmall)
                             }
                         }
-                        item { Text("Stock movement ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
+                        item { OutlinedButton(onClick={tab="Stock ledger"},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.ReceiptLong,null);Spacer(Modifier.width(8.dp));Text("Open full stock movement ledger")} }
+                        item { Text("Record a stock movement",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
                         item { Text("Production adds good bottles automatically. Use Stock out to record dispatches, damaged finished products or other removals. Choose a clear reason so reports can separate damage from dispatch.",color=Color.Gray) }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected=inventoryKind.equals("Damage",true),onClick={inventoryKind="Damage";inventoryDirection="Out"},label={Text("Record damage")})
@@ -1368,11 +1360,22 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 inventoryQty="";inventoryMemo=""
                             } else if(entered>0 && signed<0 && balance+signed<0) android.widget.Toast.makeText(context,"This movement would make finished stock negative",android.widget.Toast.LENGTH_LONG).show()
                         },modifier=Modifier.fillMaxWidth()) { Text("Record stock movement") } }
-                        items(inventory.take(60)) { e -> Card { Column(Modifier.padding(12.dp)) {
-                            Text(e.bottleSize+" • "+(if(e.quantity>0) "+" else "")+e.quantity+" bottles",fontWeight=FontWeight.Bold,color=if(e.quantity>=0) Teal else Color(0xFFB45353))
-                            Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)),color=Color.Gray)
-                            if(e.memo.isNotBlank()) Text(e.memo,color=Color.Gray)
-                        } } }
+                        item { Text("Recent stock movements",fontWeight=FontWeight.Bold) }
+                        items(inventory.take(8)) { e -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Icon(if(e.quantity>=0)Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,null,tint=if(e.quantity>=0)Teal else Color(0xFFB45353));Spacer(Modifier.width(8.dp));Column(Modifier.weight(1f)){Text(e.bottleSize+" • "+(if(e.quantity>0)"+" else "")+e.quantity+" bottles",fontWeight=FontWeight.Bold);Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)),color=Color.Gray);if(e.memo.isNotBlank())Text(e.memo,color=Color.Gray)}}} }
+                    }
+                    "Material history" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        item { Text("Material movement history",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item { Text("Full history of receipts, production consumption, damage and adjustments. Historical entries remain visible even after a zero-balance material is removed.",color=Color.Gray) }
+                        item { DashboardMetricPair("Materials",materials.size.toString(),"Movement records",materialMovements.size.toString(),Icons.Default.Inventory,Icons.Default.History) }
+                        if(materialMovements.isEmpty()) item { Text("No material movements recorded yet.",color=Color.Gray) }
+                        items(materialMovements,key={it.id}) { m -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Icon(if(m.quantityDelta>=0)Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,null,tint=if(m.quantityDelta>=0)Teal else Color(0xFFB45353));Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)) { Text(m.materialName+" • "+(if(m.quantityDelta>0)"+" else "")+m.quantityDelta+" "+(materials.firstOrNull{it.name==m.materialName}?.unit?:""),fontWeight=FontWeight.Bold);Text(m.movementType+" • "+dateFmt.format(Date(m.createdAt)),color=Color.Gray);if(m.note.isNotBlank())Text(m.note,color=Color.Gray);m.productionId?.let{Text("Production #$it",style=MaterialTheme.typography.labelSmall,color=Teal)} } } } }
+                    }
+                    "Stock ledger" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        item { Text("Finished-goods stock ledger",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item { Text("Full movement history for finished bottles: production receipts, dispatches, damage and stock adjustments.",color=Color.Gray) }
+                        item { DashboardMetricPair("Movement records",inventory.size.toString(),"Current balance",inventory.sumOf{it.quantity}.toString()+" bottles",Icons.Default.ReceiptLong,Icons.Default.Inventory) }
+                        if(inventory.isEmpty()) item { Text("No finished-stock movements recorded yet.",color=Color.Gray) }
+                        items(inventory,key={it.id}) { e -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Icon(when { e.kind.contains("damage",true)->Icons.Default.WarningAmber;e.kind.contains("dispatch",true)->Icons.Default.LocalShipping;e.quantity>=0->Icons.Default.ArrowDownward;else->Icons.Default.ArrowUpward },null,tint=if(e.quantity>=0)Teal else Color(0xFFB45353));Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)) { Text(e.bottleSize+" • "+(if(e.quantity>0)"+" else "")+e.quantity+" bottles",fontWeight=FontWeight.Bold);Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)),color=Color.Gray);if(e.memo.isNotBlank())Text(e.memo,color=Color.Gray) } } } }
                     }
                     "Finance" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                         item { Text("Income & expenses",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
