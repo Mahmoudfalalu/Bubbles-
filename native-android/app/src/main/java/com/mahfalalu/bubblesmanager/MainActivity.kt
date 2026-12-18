@@ -102,6 +102,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val dao = db.dao()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val productions by dao.production().collectAsState(initial = emptyList())
     val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
             runCatching { AdvancedTools.exportProductionCsv(context, uri, productions) }
@@ -116,7 +117,6 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
     }
-    val productions by dao.production().collectAsState(initial = emptyList())
     val todos by dao.todos().collectAsState(initial = emptyList())
     val events by dao.events().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf("Home") }
