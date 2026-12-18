@@ -298,6 +298,16 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     fun reportDateMillis(value: String): Long? = runCatching {
         java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(value)?.time
     }.getOrNull()
+    fun reportPickerMillis(value: String): Long? = runCatching {
+        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            isLenient = false
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.parse(value)?.time
+    }.getOrNull()
+    fun reportPickerDate(value: Long): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date(value))
     val reportStartMillis = if (reportAllDates) null else reportDateMillis(reportStartDate)
     val reportEndMillis = if (reportAllDates) null else reportDateMillis(reportEndDate)?.let { end ->
         java.util.Calendar.getInstance().apply { timeInMillis = end; add(java.util.Calendar.DAY_OF_YEAR, 1) }.timeInMillis
@@ -1602,10 +1612,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                     Text("📊 Report date control", fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.onSurface)
                                     Text("Choose one day for a daily report or set a start and end date for a custom period. Production records and manager notes are filtered together.", color=Color.DarkGray, style=MaterialTheme.typography.bodySmall)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalAlignment=Alignment.CenterVertically) {
-                                        OutlinedButton(onClick={ reportStartPickerState.selectedDateMillis = reportDateMillis(reportStartDate); showReportStartPicker = true }, modifier=Modifier.weight(1f)) {
+                                        OutlinedButton(onClick={ reportStartPickerState.selectedDateMillis = reportPickerMillis(reportStartDate); showReportStartPicker = true }, modifier=Modifier.weight(1f)) {
                                             Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(6.dp)); Text("From\n$reportStartDate", maxLines=2)
                                         }
-                                        OutlinedButton(onClick={ reportEndPickerState.selectedDateMillis = reportDateMillis(reportEndDate); showReportEndPicker = true }, modifier=Modifier.weight(1f)) {
+                                        OutlinedButton(onClick={ reportEndPickerState.selectedDateMillis = reportPickerMillis(reportEndDate); showReportEndPicker = true }, modifier=Modifier.weight(1f)) {
                                             Icon(Icons.Default.Event, null); Spacer(Modifier.width(6.dp)); Text("To\n$reportEndDate", maxLines=2)
                                         }
                                     }
@@ -1624,13 +1634,13 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                     }
                                     if (showReportStartPicker) {
                                         DatePickerDialog(onDismissRequest={showReportStartPicker=false}, confirmButton={TextButton(onClick={
-                                            reportStartPickerState.selectedDateMillis?.let { reportStartDate = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it)); reportAllDates=false }
+                                            reportStartPickerState.selectedDateMillis?.let { reportStartDate = reportPickerDate(it); reportAllDates=false }
                                             showReportStartPicker=false
                                         }){Text("Apply")}}, dismissButton={TextButton(onClick={showReportStartPicker=false}){Text("Cancel")}}) { DatePicker(state=reportStartPickerState, showModeToggle=true) }
                                     }
                                     if (showReportEndPicker) {
                                         DatePickerDialog(onDismissRequest={showReportEndPicker=false}, confirmButton={TextButton(onClick={
-                                            reportEndPickerState.selectedDateMillis?.let { reportEndDate = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it)); reportAllDates=false }
+                                            reportEndPickerState.selectedDateMillis?.let { reportEndDate = reportPickerDate(it); reportAllDates=false }
                                             showReportEndPicker=false
                                         }){Text("Apply")}}, dismissButton={TextButton(onClick={showReportEndPicker=false}){Text("Cancel")}}) { DatePicker(state=reportEndPickerState, showModeToggle=true) }
                                     }
