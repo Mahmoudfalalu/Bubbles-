@@ -205,10 +205,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val Navy = Color(0xFF123C46)
-private val Teal = Color(0xFF176B70)
-private val Orange = Color(0xFFFFA94D)
-private val Canvas = Color(0xFFF5F7F6)
+private val Navy = BubblesDesign.navy
+private val Teal = BubblesDesign.teal
+private val Orange = BubblesDesign.orange
+private val Canvas = BubblesDesign.canvas
 private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getDefault())
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -364,7 +364,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val materialRunway = remember(materials, materialMovements) { estimateMaterialRunway(materials, materialMovements) }
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
+    MaterialTheme(
+        colorScheme = BubblesDesign.colors,
+        shapes = BubblesDesign.shapes
+    ) {
         if (showProfileSetup || showProfileEditor) {
             AlertDialog(
                 onDismissRequest = { if (!showProfileSetup) showProfileEditor = false },
@@ -457,7 +460,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
             )
         }
         Scaffold(containerColor = Canvas, bottomBar = {
-            NavigationBar(containerColor = Color.White) {
+            NavigationBar(
+                containerColor = BubblesDesign.surface,
+                contentColor = BubblesDesign.ink,
+                tonalElevation = 8.dp
+            ) {
                 val primaryDestinations = listOf(
                     Triple("Home", Icons.Default.Home, "Home"),
                     Triple("Production", Icons.Default.Factory, "Production"),
