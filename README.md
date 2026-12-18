@@ -10,6 +10,10 @@ The current Android app is being rebuilt in **Kotlin + Jetpack Compose + Room** 
 - Production start/stop timer; elapsed session time is attached to saved production logs
 - Manual production records for 35cl, 50cl, 75cl, 1L and other sizes
 - Damaged-bottle validation
+- Configurable pack sizes and finished-stock movements recorded in bottle-equivalent units
+- Finished-stock balances show full-pack equivalents while retaining an exact bottle ledger
+- Material stock tracks custom units, consumption, damage/waste and movement history
+- Notes support locally stored image attachments
 - To-do list with completion and deletion
 - Save business events locally and open the Android Calendar editor to add them to the device calendar
 - Production summaries and Android share sheet
