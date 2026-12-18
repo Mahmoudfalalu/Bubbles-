@@ -164,6 +164,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var materialOpening by remember { mutableStateOf("0") }
     var materialReceived by remember { mutableStateOf("0") }
     var materialUsed by remember { mutableStateOf("0") }
+    var materialMovementNote by remember { mutableStateOf("") }
     var productionConsumption by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var financeKind by remember { mutableStateOf("Expense") }
     var financeCategory by remember { mutableStateOf("") }
@@ -552,6 +553,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { NumberField("Opening quantity",materialOpening){materialOpening=it} }
                         item { NumberField("Newly received",materialReceived){materialReceived=it} }
                         item { NumberField("Quantity used",materialUsed){materialUsed=it} }
+                        item { OutlinedTextField(materialMovementNote,{materialMovementNote=it},label={Text("Reason / reference (e.g. damaged caps)")},modifier=Modifier.fillMaxWidth()) }
                         item { Button(onClick={
                             val op=materialOpening.toIntOrNull()?:0
                             val rec=materialReceived.toIntOrNull()?:0
@@ -563,12 +565,12 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 val receivedDelta=rec-(previous?.received ?: 0)
                                 val usedDelta=use-(previous?.used ?: 0)
                                 val movements=buildList {
-                                    if(openingDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=openingDelta,movementType="Opening adjustment",note="Stock balance entry"))
-                                    if(receivedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=receivedDelta,movementType="Received adjustment",note="Stock received entry"))
-                                    if(usedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=-usedDelta,movementType="Usage adjustment",note="Manual usage entry"))
+                                    if(openingDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=openingDelta,movementType="Opening adjustment",note=materialMovementNote.ifBlank { "Stock balance entry" }))
+                                    if(receivedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=receivedDelta,movementType="Received adjustment",note=materialMovementNote.ifBlank { "Stock received entry" }))
+                                    if(usedDelta!=0) add(MaterialMovement(materialName=name,quantityDelta=-usedDelta,movementType="Usage adjustment",note=materialMovementNote.ifBlank { "Manual usage entry" }))
                                 }
                                 dao.saveMaterialAndMovements(MaterialStock(name,op,rec,use),movements)
-                                materialReceived="0";materialUsed="0"
+                                materialReceived="0";materialUsed="0";materialMovementNote=""
                             }
                         },modifier=Modifier.fillMaxWidth()) { Text("Save material balance") } }
                         items(materials) { m -> MetricCard(m.name,(m.opening+m.received-m.used).toString()+" remaining") }
