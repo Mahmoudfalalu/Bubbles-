@@ -30,7 +30,7 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build debug APK (CI/testing)
-        run: gradle -p native-android assembleDebug --stacktrace
+        run: gradle -p native-android testDebugUnitTest assembleDebug --stacktrace
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
