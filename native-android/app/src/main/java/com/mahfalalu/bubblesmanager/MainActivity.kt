@@ -268,6 +268,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val profilePrefs = remember { context.getSharedPreferences("bubbles_manager_profile", android.content.Context.MODE_PRIVATE) }
+    var darkMode by remember { mutableStateOf(profilePrefs.getBoolean("dark_mode", false)) }
     var managerName by remember { mutableStateOf(profilePrefs.getString("manager_name", "") ?: "") }
     var profileNameDraft by remember { mutableStateOf(managerName) }
     var showProfileSetup by remember { mutableStateOf(managerName.isBlank()) }
@@ -523,7 +524,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(
-        colorScheme = BubblesDesign.colors,
+        colorScheme = if (darkMode) BubblesDesign.darkColors else BubblesDesign.colors,
         shapes = BubblesDesign.shapes
     ) {
         if (showProfileSetup || showProfileEditor) {
@@ -680,22 +681,24 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             listOf(
-                                "To-do" to Icons.Default.CheckCircle,
-                                "Stock" to Icons.Default.Inventory,
-                                "Material history" to Icons.Default.History,
-                                "Stock ledger" to Icons.Default.ReceiptLong,
-                                "Team" to Icons.Default.Groups,
-                                "Settings" to Icons.Default.Settings,
-                                "Recycle bin" to Icons.Default.Delete,
-                                "Notes" to Icons.Default.Description
-                            ).forEach { (label, icon) ->
-                                TextButton(
-                                    onClick = { tab = label; showMoreMenu = false },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(icon, contentDescription = null)
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(label)
+                                Triple("To-do", "✅", Icons.Default.CheckCircle),
+                                Triple("Stock", "📦", Icons.Default.Inventory),
+                                Triple("Material history", "🧾", Icons.Default.History),
+                                Triple("Stock ledger", "📚", Icons.Default.ReceiptLong),
+                                Triple("Team", "👥", Icons.Default.Groups),
+                                Triple("Settings", "⚙️", Icons.Default.Settings),
+                                Triple("Recycle bin", "🗑️", Icons.Default.Delete),
+                                Triple("Notes", "📝", Icons.Default.Description)
+                            ).forEach { (label, emoji, icon) ->
+                                Card(modifier = Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                    TextButton(onClick = { tab = label; showMoreMenu = false }, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                                        Text(emoji, style = MaterialTheme.typography.titleMedium)
+                                        Spacer(Modifier.width(10.dp))
+                                        Icon(icon, contentDescription = null)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(label, modifier = Modifier.weight(1f))
+                                        Icon(Icons.Default.ChevronRight, contentDescription = "Open $label")
+                                    }
                                 }
                             }
                         }
@@ -726,6 +729,12 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         }
                     }
                     Spacer(Modifier.width(8.dp))
+                    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = .16f)) {
+                        IconButton(onClick = { darkMode = !darkMode; profilePrefs.edit().putBoolean("dark_mode", darkMode).apply() }) {
+                            Icon(if (darkMode) Icons.Default.LightMode else Icons.Default.DarkMode, contentDescription = if (darkMode) "Switch to light mode" else "Switch to dark mode", tint = Color.White)
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
                     Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = .16f)) {
                         IconButton(onClick = { profileNameDraft = managerName; showProfileEditor = true }) {
                             val photo=remember(profileImagePath){profileImagePath?.let{runCatching{BitmapFactory.decodeFile(it)?.asImageBitmap()}.getOrNull()}}
@@ -1588,7 +1597,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item {
                             Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFEAF3F2))) {
                                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                                    Text("Report date control", fontWeight=FontWeight.Bold, color=Navy)
+                                    Text("📊 Report date control", fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.onSurface)
                                     Text("Choose one day for a daily report or set a start and end date for a custom period. Production records and manager notes are filtered together.", color=Color.DarkGray, style=MaterialTheme.typography.bodySmall)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp), verticalAlignment=Alignment.CenterVertically) {
                                         OutlinedButton(onClick={ reportStartPickerState.selectedDateMillis = reportDateMillis(reportStartDate); showReportStartPicker = true }, modifier=Modifier.weight(1f)) {
@@ -1623,7 +1632,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                             showReportEndPicker=false
                                         }){Text("Apply")}}, dismissButton={TextButton(onClick={showReportEndPicker=false}){Text("Cancel")}}) { DatePicker(state=reportEndPickerState, showModeToggle=true) }
                                     }
-                                    Text("👥 Add team members to the PDF (optional)", color=Navy, fontWeight=FontWeight.SemiBold)
+                                    Text("👥 Add team members to the PDF (optional)", color=MaterialTheme.colorScheme.onSurface, fontWeight=FontWeight.SemiBold)
                                     staff.filter { it.active }.forEach { member ->
                                         Row(verticalAlignment=Alignment.CenterVertically) {
                                             Checkbox(checked=member.id in reportTeamSelection, onCheckedChange={ checked ->
