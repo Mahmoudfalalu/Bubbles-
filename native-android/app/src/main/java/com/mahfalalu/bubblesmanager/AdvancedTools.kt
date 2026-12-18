@@ -104,19 +104,34 @@ object AdvancedTools {
         } ?: error("Unable to open the selected file")
     }
 
-    suspend fun exportProductionPdf(context: Context, uri: Uri, rows: List<Production>, notes: List<BusinessNote> = emptyList()) = withContext(Dispatchers.IO) {
-        context.contentResolver.openOutputStream(uri)?.use { output -> writeProductionPdf(output, rows, notes) }
-            ?: error("Unable to open the selected file")
+    suspend fun exportProductionPdf(
+        context: Context, uri: Uri, rows: List<Production>, notes: List<BusinessNote> = emptyList(),
+        periodInventory: List<InventoryEntry> = emptyList(), periodFinance: List<FinanceEntry> = emptyList(),
+        materials: List<MaterialStock> = emptyList(), periodLabel: String = "Selected period",
+        allInventory: List<InventoryEntry> = periodInventory
+    ) = withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(uri)?.use { output ->
+            writeProductionPdf(output, rows, notes, periodInventory, periodFinance, materials, periodLabel, allInventory)
+        } ?: error("Unable to open the selected file")
     }
 
-    suspend fun createProductionPdfFile(context: Context, rows: List<Production>, notes: List<BusinessNote> = emptyList()): java.io.File = withContext(Dispatchers.IO) {
+    suspend fun createProductionPdfFile(
+        context: Context, rows: List<Production>, notes: List<BusinessNote> = emptyList(),
+        periodInventory: List<InventoryEntry> = emptyList(), periodFinance: List<FinanceEntry> = emptyList(),
+        materials: List<MaterialStock> = emptyList(), periodLabel: String = "Selected period",
+        allInventory: List<InventoryEntry> = periodInventory
+    ): java.io.File = withContext(Dispatchers.IO) {
         val directory = java.io.File(context.cacheDir, "shared-reports").apply { mkdirs() }
         val file = java.io.File(directory, "bubbles-production-report-${System.currentTimeMillis()}.pdf")
-        file.outputStream().use { writeProductionPdf(it, rows, notes) }
+        file.outputStream().use { writeProductionPdf(it, rows, notes, periodInventory, periodFinance, materials, periodLabel, allInventory) }
         file
     }
 
-    private fun writeProductionPdf(output: java.io.OutputStream, rows: List<Production>, notes: List<BusinessNote>) {
+    private fun writeProductionPdf(
+        output: java.io.OutputStream, rows: List<Production>, notes: List<BusinessNote>,
+        periodInventory: List<InventoryEntry>, periodFinance: List<FinanceEntry>,
+        materials: List<MaterialStock>, periodLabel: String, allInventory: List<InventoryEntry>
+    ) {
         val doc = PdfDocument()
         try {
             val pageWidth = 595
@@ -146,7 +161,9 @@ object AdvancedTools {
             y += 22f
             paint.textSize = 10f
             paint.isFakeBoldText = false
-            canvas.drawText("Production report • Generated " + java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), 36f, y, paint)
+            canvas.drawText("Production report • $periodLabel", 36f, y, paint)
+            y += 14f
+            canvas.drawText("Generated " + java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), 36f, y, paint)
             y += 24f
             val total = rows.sumOf { it.bottles }
             val damaged = rows.sumOf { it.damaged }
@@ -168,6 +185,49 @@ object AdvancedTools {
                 canvas.drawText(line.take(110), 36f, y, paint)
                 y += 16f
                 if (p.note.isNotBlank()) { nextPageIfNeeded(); canvas.drawText(("Note: " + p.note).take(110), 48f, y, paint); y += 16f }
+            }
+            val periodDamage = periodInventory.filter { it.kind.contains("damage", ignoreCase = true) && it.quantity < 0 }.sumOf { -it.quantity }
+            val periodDispatch = periodInventory.filter { it.kind.contains("dispatch", ignoreCase = true) && it.quantity < 0 }.sumOf { -it.quantity }
+            val income = periodFinance.filter { it.kind.equals("Income", true) }.sumOf { it.amount }
+            val expenses = periodFinance.filter { it.kind.equals("Expense", true) }.sumOf { it.amount }
+            nextPageIfNeeded(130f)
+            y += 6f
+            paint.isFakeBoldText = true
+            canvas.drawText("BUSINESS OPERATIONS • $periodLabel", 36f, y, paint)
+            paint.isFakeBoldText = false
+            y += 17f
+            listOf(
+                "Finished-stock damage recorded: $periodDamage bottles",
+                "Dispatch recorded: $periodDispatch bottles",
+                "Income recorded: " + String.format(java.util.Locale.getDefault(), "%.2f", income),
+                "Expenses recorded: " + String.format(java.util.Locale.getDefault(), "%.2f", expenses),
+                "Net recorded cash movement: " + String.format(java.util.Locale.getDefault(), "%.2f", income - expenses)
+            ).forEach { line -> nextPageIfNeeded(); canvas.drawText(line, 36f, y, paint); y += 15f }
+            nextPageIfNeeded(40f)
+            y += 6f
+            paint.isFakeBoldText = true
+            canvas.drawText("CURRENT FINISHED STOCK • ALL-TIME LEDGER", 36f, y, paint)
+            paint.isFakeBoldText = false
+            y += 17f
+            val stockBalances = allInventory.groupBy { it.bottleSize }.mapValues { (_, movements) -> movements.sumOf { it.quantity } }.toSortedMap()
+            if (stockBalances.isEmpty()) { canvas.drawText("No finished-stock movements recorded.", 36f, y, paint); y += 15f }
+            stockBalances.forEach { (size, balance) ->
+                nextPageIfNeeded()
+                canvas.drawText("$size: $balance bottles", 36f, y, paint)
+                y += 15f
+            }
+            nextPageIfNeeded(40f)
+            y += 6f
+            paint.isFakeBoldText = true
+            canvas.drawText("CURRENT MATERIAL BALANCES", 36f, y, paint)
+            paint.isFakeBoldText = false
+            y += 17f
+            if (materials.isEmpty()) { canvas.drawText("No material balances configured.", 36f, y, paint); y += 15f }
+            materials.sortedBy { it.name }.forEach { material ->
+                nextPageIfNeeded()
+                val balance = material.opening + material.received - material.used - material.damaged
+                canvas.drawText("${material.name}: $balance ${material.unit} (damaged: ${material.damaged})", 36f, y, paint)
+                y += 15f
             }
             if (notes.isNotEmpty()) {
                 nextPageIfNeeded(40f)
