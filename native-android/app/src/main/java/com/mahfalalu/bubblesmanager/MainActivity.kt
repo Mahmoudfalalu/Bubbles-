@@ -790,11 +790,13 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { OutlinedTextField(inventoryMemo,{inventoryMemo=it},label={Text("Reference / note")},modifier=Modifier.fillMaxWidth()) }
                         item { Button(onClick={
                             val entered=inventoryQty.toIntOrNull()?:0
-                            val q=if(inventoryQuantityUnit=="Packs") entered*inventoryPackSize else entered
+                            val safePackSize=inventoryPackSize.takeIf { it in packOptions } ?: packOptions.firstOrNull() ?: 12
+                            val bottleQuantity=if(inventoryQuantityUnit=="Packs") entered.toLong()*safePackSize else entered.toLong()
+                            val q=bottleQuantity.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                             val balance=inventory.filter { it.bottleSize.equals(inventorySize,true) }.sumOf { it.quantity }
                             val signed=if(inventoryDirection=="In") q else -q
-                            val unitNote=if(inventoryQuantityUnit=="Packs") "$entered packs × $inventoryPackSize bottles = $q bottles" else "$q bottles"
-                            if(entered>0 && q>0 && inventorySize.isNotBlank() && inventoryKind.isNotBlank() && (signed>=0 || balance+signed>=0)) scope.launch {
+                            val unitNote=if(inventoryQuantityUnit=="Packs") "$entered packs × $safePackSize bottles = $q bottles" else "$q bottles"
+                            if(entered>0 && bottleQuantity in 1..Int.MAX_VALUE.toLong() && inventorySize.isNotBlank() && inventoryKind.isNotBlank() && (signed>=0 || balance+signed>=0)) scope.launch {
                                 dao.addInventory(InventoryEntry(bottleSize=inventorySize,quantity=signed,kind=inventoryKind,memo=listOf(unitNote,inventoryMemo).filter{it.isNotBlank()}.joinToString(" • "),createdAt=System.currentTimeMillis()))
                                 inventoryQty="";inventoryMemo=""
                             } else if(entered>0 && signed<0 && balance+signed<0) android.widget.Toast.makeText(context,"This movement would make finished stock negative",android.widget.Toast.LENGTH_LONG).show()
