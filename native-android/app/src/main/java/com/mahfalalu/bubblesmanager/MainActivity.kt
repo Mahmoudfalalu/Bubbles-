@@ -825,13 +825,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
             }
         }
     }
-}
-
-@Composable private fun Metric(label:String,value:String) { Surface(color=Color.White.copy(.13f),shape=RoundedCornerShape(14.dp)) { Column(Modifier.padding(10.dp)) { Text(value,color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text(label,color=Color.White.copy(.8f),style=MaterialTheme.typography.labelSmall) } } }
-@Composable private fun MetricCard(label:String,value:String) { Card(shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f),color=Color.Gray);Text(value,color=Navy,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) } } }
-@Composable private fun NumberField(label:String,value:String,onChange:(String)->Unit) { OutlinedTextField(value,onChange,label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),singleLine=true) }
-@Composable private fun TodoRow(todo:Todo,onToggle:()->Unit,onDelete:()->Unit) { Card(shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) { Checkbox(todo.done,{onToggle()});Text(todo.title,Modifier.weight(1f),color=if(todo.done) Color.Gray else Navy);IconButton(onClick=onDelete){Icon(Icons.Default.Delete,null,tint=Color.Gray)} } } }
-@Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } }     if (confirmRestoreBackup) {
+    if (confirmRestoreBackup) {
         AlertDialog(
             onDismissRequest = { confirmRestoreBackup = false },
             title = { Text("Replace current business data?") },
@@ -841,6 +835,12 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
         )
     }
 }
+
+@Composable private fun Metric(label:String,value:String) { Surface(color=Color.White.copy(.13f),shape=RoundedCornerShape(14.dp)) { Column(Modifier.padding(10.dp)) { Text(value,color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text(label,color=Color.White.copy(.8f),style=MaterialTheme.typography.labelSmall) } } }
+@Composable private fun MetricCard(label:String,value:String) { Card(shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f),color=Color.Gray);Text(value,color=Navy,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) } } }
+@Composable private fun NumberField(label:String,value:String,onChange:(String)->Unit) { OutlinedTextField(value,onChange,label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),singleLine=true) }
+@Composable private fun TodoRow(todo:Todo,onToggle:()->Unit,onDelete:()->Unit) { Card(shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) { Checkbox(todo.done,{onToggle()});Text(todo.title,Modifier.weight(1f),color=if(todo.done) Color.Gray else Navy);IconButton(onClick=onDelete){Icon(Icons.Default.Delete,null,tint=Color.Gray)} } } }
+@Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } } }
 private fun formatDuration(seconds:Long):String { val h=seconds/3600;val m=(seconds%3600)/60;val s=seconds%60;return "%02d:%02d:%02d".format(h,m,s) }
 private fun parseDateTime(date:String,time:String):Long? = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).apply{isLenient=false}.parse("$date $time")!!.time }.getOrNull()
 
