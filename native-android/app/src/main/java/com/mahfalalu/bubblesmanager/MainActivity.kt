@@ -625,7 +625,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 val title=noteTitle.trim().ifBlank { "Untitled note" }
                                 val id=editingNoteId
                                 if(id==null) dao.addNote(BusinessNote(title=title,body=noteBody.trim(),attachmentPath=noteAttachment))
-                                else dao.updateNote(id,title,noteBody.trim(),noteAttachment)
+                                else {
+                                    val previous=notes.firstOrNull { it.id==id }?.attachmentPath
+                                    dao.updateNote(id,title,noteBody.trim(),noteAttachment)
+                                    if(previous!=null && previous!=noteAttachment) java.io.File(previous).delete()
+                                }
                                 noteTitle="";noteBody="";noteAttachment=null;editingNoteId=null
                             } else android.widget.Toast.makeText(context,"Enter a title or note",android.widget.Toast.LENGTH_SHORT).show()
                         },modifier=Modifier.fillMaxWidth()) { Text(if(editingNoteId==null) "Save note" else "Update note") } }
@@ -717,7 +721,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             MetricCard("$bottle finished stock",balance.toString()+" bottles")
                         }
                         item { Text("Stock movement ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
-                        item { Text("Production adds good bottles automatically. Record dispatches, damaged stock or other removals as Stock out.",color=Color.Gray) }
+                        item { Text("Production adds good bottles automatically. Use Stock out to record dispatches, damaged finished products or other removals. Choose a clear reason so reports can separate damage from dispatch.",color=Color.Gray) }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected=inventoryKind.equals("Damage",true),onClick={inventoryKind="Damage";inventoryDirection="Out"},label={Text("Record damage")})
+                            FilterChip(selected=inventoryKind.equals("Dispatch",true),onClick={inventoryKind="Dispatch";inventoryDirection="Out"},label={Text("Record dispatch")})
+                        } }
                         item { OutlinedTextField(inventorySize,{inventorySize=it},label={Text("Bottle size")},modifier=Modifier.fillMaxWidth()) }
                         item { NumberField("Bottle quantity",inventoryQty){inventoryQty=it} }
                         item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -765,7 +773,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { MetricCard("Good bottles",totalGood.toString()) }
                         item { MetricCard("Damaged bottles",productions.sumOf{it.damaged}.toString()) }
                         item { MetricCard("Tracked production time",formatDuration(productions.sumOf{it.durationMinutes}*60)) }
-                        item { MetricCard("Damage rate", "%.1f%%".format(insights.damageRatePercent)) }
+                        item { MetricCard("Production damage rate", "%.1f%%".format(insights.damageRatePercent)) }
+                        val recordedStockDamage=inventory.filter { it.kind.contains("damage",ignoreCase=true) && it.quantity<0 }.sumOf { -it.quantity }
+                        val dispatchOut=inventory.filter { it.kind.contains("dispatch",ignoreCase=true) && it.quantity<0 }.sumOf { -it.quantity }
+                        item { MetricCard("Finished stock written off as damaged", recordedStockDamage.toString()+" bottles") }
+                        item { MetricCard("Recorded dispatches", dispatchOut.toString()+" bottles") }
                         item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
                         item { MetricCard("Good bottles this week", insights.goodBottlesThisWeek.toString()) }
                         item { MetricCard("Good bottles this month", insights.goodBottlesThisMonth.toString()) }
