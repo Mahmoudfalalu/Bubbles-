@@ -376,7 +376,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             }
                         }
                     }
-                },enabled=editBottleSize.isNotBlank() && (editBottleTotal.toIntOrNull() ?: 0)>0 && (editDamagedTotal.toIntOrNull() ?: -1)>=0 && (editDamagedTotal.toIntOrNull() ?: Int.MAX_VALUE)<=(editBottleTotal.toIntOrNull() ?: 0)) { Text("Save changes") } }
+                },enabled=editBottleSize.isNotBlank() && (editBottleTotal.toIntOrNull() ?: 0)>0 && (editDamagedTotal.toIntOrNull() ?: -1)>=0 && (editDamagedTotal.toIntOrNull() ?: Int.MAX_VALUE)<=(editBottleTotal.toIntOrNull() ?: 0)) { Text("Save changes") } },
                 dismissButton={ TextButton(onClick={editingProduction=null}) { Text("Cancel") } }
             )
         }
