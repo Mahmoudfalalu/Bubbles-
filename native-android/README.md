@@ -18,7 +18,7 @@ Native Kotlin + Jetpack Compose rebuild. Offline-first Room database; no Metro s
 - Production, packaging and finance summary cards
 - Android share sheet for production summary
 - Daily and custom date-range production reports (start/end dates, today and all-records controls)
-- PDF exports include selected-period production records, totals, damage and manager notes
+- PDF exports include selected-period production records, totals, damage, manager notes and attached note photos (when the source image is available)
 - Save/download report PDFs through Android's system file picker and share generated PDFs with other apps
 - CSV production exports through Android's system file picker
 - Animated session card, Material 3 components and responsive Compose layout
