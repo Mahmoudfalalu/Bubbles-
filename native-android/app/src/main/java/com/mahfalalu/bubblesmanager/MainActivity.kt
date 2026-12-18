@@ -74,7 +74,11 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
     @Query("SELECT * FROM events ORDER BY startsAt ASC") fun events(): kotlinx.coroutines.flow.Flow<List<BusinessEvent>>
     @Insert suspend fun addEvent(row: BusinessEvent)
     @Query("DELETE FROM production WHERE id = :id") suspend fun deleteProduction(id: Long)
-    @Query("UPDATE production SET bottles=:bottles, damaged=:damaged, size=:size, note=:note WHERE id=:id") suspend fun updateProduction(id:Long,bottles:Int,damaged:Int,size:String,note:String)
+    @Query("UPDATE production SET bottles=:bottles, damaged=:damaged, size=:size, note=:note WHERE id=:id AND deletedAt IS NULL") suspend fun updateProduction(id:Long,bottles:Int,damaged:Int,size:String,note:String)
+    @Transaction suspend fun updateProductionWithStock(id:Long,bottles:Int,damaged:Int,size:String,note:String,adjustments:List<InventoryEntry>) {
+        updateProduction(id,bottles,damaged,size,note)
+        adjustments.forEach { addInventory(it) }
+    }
     @Query("SELECT * FROM materials ORDER BY name") fun materials(): kotlinx.coroutines.flow.Flow<List<MaterialStock>>
     @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun saveMaterial(row:MaterialStock)
     @Query("SELECT * FROM material_movements ORDER BY createdAt DESC LIMIT 100") fun materialMovements(): kotlinx.coroutines.flow.Flow<List<MaterialMovement>>
@@ -137,6 +141,11 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var profileNameDraft by remember { mutableStateOf(managerName) }
     var showProfileSetup by remember { mutableStateOf(managerName.isBlank()) }
     var showProfileEditor by remember { mutableStateOf(false) }
+    var editingProduction by remember { mutableStateOf<Production?>(null) }
+    var editBottleSize by remember { mutableStateOf("") }
+    var editBottleTotal by remember { mutableStateOf("") }
+    var editDamagedTotal by remember { mutableStateOf("") }
+    var editProductionNote by remember { mutableStateOf("") }
     val productions by dao.production().collectAsState(initial = emptyList())
     val deletedProductions by dao.deletedProduction().collectAsState(initial = emptyList())
     val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -232,6 +241,42 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 dismissButton = {
                     if (!showProfileSetup) TextButton(onClick = { profileNameDraft = managerName; showProfileEditor = false }) { Text("Cancel") }
                 }
+            )
+        }
+        if (editingProduction != null) {
+            val record = editingProduction!!
+            AlertDialog(
+                onDismissRequest = { editingProduction = null },
+                title = { Text("Edit production record") },
+                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Correct the recorded output. Finished-stock balances will be adjusted automatically. Material usage history remains as originally recorded; review it separately if the correction changes material consumption.", style=MaterialTheme.typography.bodySmall, color=Color.Gray)
+                    OutlinedTextField(editBottleSize,{editBottleSize=it},label={Text("Bottle size")},singleLine=true)
+                    OutlinedTextField(editBottleTotal,{editBottleTotal=it.filter(Char::isDigit)},label={Text("Total bottles")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
+                    OutlinedTextField(editDamagedTotal,{editDamagedTotal=it.filter(Char::isDigit)},label={Text("Damaged bottles")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
+                    OutlinedTextField(editProductionNote,{editProductionNote=it},label={Text("Note")},minLines=2)
+                } },
+                confirmButton = { TextButton(onClick={
+                    val total=editBottleTotal.toIntOrNull(); val damagedCount=editDamagedTotal.toIntOrNull()
+                    if(editBottleSize.isBlank() || total==null || total<=0 || damagedCount==null || damagedCount<0 || damagedCount>total) {
+                        android.widget.Toast.makeText(context,"Enter valid production quantities and bottle size",android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        val oldGood=(record.bottles-record.damaged).coerceAtLeast(0); val newGood=total-damagedCount
+                        val adjustments=mutableListOf<InventoryEntry>()
+                        if(record.size==editBottleSize.trim()) {
+                            val delta=newGood-oldGood
+                            if(delta!=0) adjustments.add(InventoryEntry(bottleSize=record.size,quantity=delta,kind="Production correction",memo="Correction for production record #${record.id}",createdAt=System.currentTimeMillis()))
+                        } else {
+                            if(oldGood>0) adjustments.add(InventoryEntry(bottleSize=record.size,quantity=-oldGood,kind="Production correction",memo="Reverse previous output for record #${record.id}",createdAt=System.currentTimeMillis()))
+                            if(newGood>0) adjustments.add(InventoryEntry(bottleSize=editBottleSize.trim(),quantity=newGood,kind="Production correction",memo="Corrected output for record #${record.id}",createdAt=System.currentTimeMillis()))
+                        }
+                        val stockAfterOld=inventory.filter{it.bottleSize==record.size}.sumOf{it.quantity}
+                        val stockAfterNew=inventory.filter{it.bottleSize==editBottleSize.trim()}.sumOf{it.quantity}
+                        val validStock=if(record.size==editBottleSize.trim()) stockAfterOld+(newGood-oldGood)>=0 else stockAfterOld-oldGood>=0
+                        if(!validStock) android.widget.Toast.makeText(context,"Correction would make finished stock negative (current: ${if(record.size==editBottleSize.trim()) stockAfterOld else stockAfterOld} bottles)",android.widget.Toast.LENGTH_LONG).show()
+                        else scope.launch { dao.updateProductionWithStock(record.id,total,damagedCount,editBottleSize.trim(),editProductionNote,adjustments); editingProduction=null; android.widget.Toast.makeText(context,"Production record updated",android.widget.Toast.LENGTH_SHORT).show() }
+                    }
+                },enabled=editBottleSize.isNotBlank() && (editBottleTotal.toIntOrNull() ?: 0)>0 && (editDamagedTotal.toIntOrNull() ?: -1)>=0 && (editDamagedTotal.toIntOrNull() ?: Int.MAX_VALUE)<=(editBottleTotal.toIntOrNull() ?: 0)) { Text("Save changes") } },
+                dismissButton={ TextButton(onClick={editingProduction=null}) { Text("Cancel") } }
             )
         }
         Scaffold(containerColor = Canvas, bottomBar = {
@@ -528,7 +573,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             } }
                         }
                         item { Text("Recent production", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                        items(productions.take(30)) { p -> Card { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.size} • ${p.bottles} bottles • ${p.damaged} damaged", fontWeight=FontWeight.Bold); Text("${dateFmt.format(Date(p.date))} • ${p.durationMinutes} min"); if(p.note.isNotBlank()) Text(p.note, color=Color.Gray) }; IconButton(onClick={ scope.launch { dao.moveProductionToTrash(p.id); android.widget.Toast.makeText(context,"Record moved to recycle bin",android.widget.Toast.LENGTH_SHORT).show() } }) { Icon(Icons.Default.DeleteOutline, contentDescription="Move to recycle bin", tint=Color(0xFFB45309)) } } } }
+                        items(productions.take(30)) { p -> Card { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.size} • ${p.bottles} bottles • ${p.damaged} damaged", fontWeight=FontWeight.Bold); Text("${dateFmt.format(Date(p.date))} • ${p.durationMinutes} min"); if(p.note.isNotBlank()) Text(p.note, color=Color.Gray) }; IconButton(onClick={editBottleSize=p.size;editBottleTotal=p.bottles.toString();editDamagedTotal=p.damaged.toString();editProductionNote=p.note;editingProduction=p}) { Icon(Icons.Default.Edit, contentDescription="Edit production record", tint=Teal) }; IconButton(onClick={ scope.launch { dao.moveProductionToTrash(p.id); android.widget.Toast.makeText(context,"Record moved to recycle bin",android.widget.Toast.LENGTH_SHORT).show() } }) { Icon(Icons.Default.DeleteOutline, contentDescription="Move to recycle bin", tint=Color(0xFFB45309)) } } } }
                     }
                     "Recycle bin" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { Text("Recycle bin", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold) }
