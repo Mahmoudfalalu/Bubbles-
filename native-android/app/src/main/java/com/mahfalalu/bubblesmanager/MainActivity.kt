@@ -37,7 +37,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 @Entity(tableName = "production")
-data class Production(@PrimaryKey(autoGenerate = true) val id: Long = 0, val date: Long, val size: String, val bottles: Int, val damaged: Int, val durationMinutes: Long, val note: String = "")
+data class Production(@PrimaryKey(autoGenerate = true) val id: Long = 0, val date: Long, val size: String, val bottles: Int, val damaged: Int, val durationMinutes: Long, val note: String = "", val deletedAt: Long? = null)
 @Entity(tableName = "todos")
 data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val done: Boolean = false, val dueAt: Long? = null)
 @Entity(tableName = "material_movements")
@@ -55,7 +55,11 @@ data class InventoryEntry(@PrimaryKey(autoGenerate = true) val id: Long = 0, val
 data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val details: String, val startsAt: Long, val endsAt: Long)
 
 @Dao interface BusinessDao {
-    @Query("SELECT * FROM production ORDER BY date DESC") fun production(): kotlinx.coroutines.flow.Flow<List<Production>>
+    @Query("SELECT * FROM production WHERE deletedAt IS NULL ORDER BY date DESC") fun production(): kotlinx.coroutines.flow.Flow<List<Production>>
+    @Query("SELECT * FROM production WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC") fun deletedProduction(): kotlinx.coroutines.flow.Flow<List<Production>>
+    @Query("UPDATE production SET deletedAt = :deletedAt WHERE id = :id AND deletedAt IS NULL") suspend fun moveProductionToTrash(id: Long, deletedAt: Long = System.currentTimeMillis())
+    @Query("UPDATE production SET deletedAt = NULL WHERE id = :id AND deletedAt IS NOT NULL") suspend fun restoreProduction(id: Long)
+    @Query("DELETE FROM production WHERE id = :id AND deletedAt IS NOT NULL") suspend fun permanentlyDeleteProduction(id: Long)
     @Insert suspend fun addProduction(row: Production)
     @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>, finishedStock: InventoryEntry) {
         addProduction(row)
@@ -88,7 +92,7 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
         movements.forEach { addMaterialMovement(it) }
     }
 }
-@Database(entities = [Production::class, Todo::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 3, exportSchema = false)
+@Database(entities = [Production::class, Todo::class, BusinessEvent::class, MaterialStock::class, MaterialMovement::class, FinanceEntry::class, StaffMember::class, InventoryEntry::class], version = 4, exportSchema = false)
 abstract class BubblesDb : RoomDatabase() {
     abstract fun dao(): BusinessDao
     companion object {
@@ -97,9 +101,14 @@ abstract class BubblesDb : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS material_movements (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, materialName TEXT NOT NULL, quantityDelta INTEGER NOT NULL, movementType TEXT NOT NULL, note TEXT NOT NULL, createdAt INTEGER NOT NULL)")
             }
         }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE production ADD COLUMN deletedAt INTEGER")
+            }
+        }
         @Volatile private var INSTANCE: BubblesDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3).build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").addMigrations(MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
         }
     }
 }
@@ -129,6 +138,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var showProfileSetup by remember { mutableStateOf(managerName.isBlank()) }
     var showProfileEditor by remember { mutableStateOf(false) }
     val productions by dao.production().collectAsState(initial = emptyList())
+    val deletedProductions by dao.deletedProduction().collectAsState(initial = emptyList())
     val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
             runCatching { AdvancedTools.exportProductionCsv(context, uri, productions) }
@@ -258,7 +268,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 "To-do" to Icons.Default.CheckCircle,
                                 "Stock" to Icons.Default.Inventory,
                                 "Team" to Icons.Default.Groups,
-                                "Settings" to Icons.Default.Settings
+                                "Settings" to Icons.Default.Settings,
+                                "Recycle bin" to Icons.Default.Delete
                             ).forEach { (label, icon) ->
                                 TextButton(
                                     onClick = { tab = label; showMoreMenu = false },
@@ -517,7 +528,13 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             } }
                         }
                         item { Text("Recent production", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                        items(productions.take(30)) { p -> Card { Column(Modifier.padding(14.dp)) { Text("${p.size} • ${p.bottles} bottles • ${p.damaged} damaged", fontWeight=FontWeight.Bold); Text("${dateFmt.format(Date(p.date))} • ${p.durationMinutes} min") } } }
+                        items(productions.take(30)) { p -> Card { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.size} • ${p.bottles} bottles • ${p.damaged} damaged", fontWeight=FontWeight.Bold); Text("${dateFmt.format(Date(p.date))} • ${p.durationMinutes} min"); if(p.note.isNotBlank()) Text(p.note, color=Color.Gray) }; IconButton(onClick={ scope.launch { dao.moveProductionToTrash(p.id); android.widget.Toast.makeText(context,"Record moved to recycle bin",android.widget.Toast.LENGTH_SHORT).show() } }) { Icon(Icons.Default.DeleteOutline, contentDescription="Move to recycle bin", tint=Color(0xFFB45309)) } } } }
+                    }
+                    "Recycle bin" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item { Text("Recycle bin", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold) }
+                        item { Text("Deleted production records stay here until you restore or permanently delete them.", color=Color.Gray) }
+                        if(deletedProductions.isEmpty()) item { Text("The recycle bin is empty.", color=Color.Gray, modifier=Modifier.padding(vertical=24.dp)) }
+                        items(deletedProductions, key={it.id}) { p -> Card { Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("${p.size} • ${p.bottles} bottles • ${p.damaged} damaged", fontWeight=FontWeight.Bold); Text("${dateFmt.format(Date(p.date))} • Deleted ${p.deletedAt?.let { dateFmt.format(Date(it)) } ?: ""}") }; TextButton(onClick={scope.launch { dao.restoreProduction(p.id) }}) { Text("Restore") }; IconButton(onClick={scope.launch { dao.permanentlyDeleteProduction(p.id) }}) { Icon(Icons.Default.DeleteForever, contentDescription="Delete permanently", tint=Color.Red) } } } }
                     }
                     "To-do" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         item { Text("Your task list", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold) }
