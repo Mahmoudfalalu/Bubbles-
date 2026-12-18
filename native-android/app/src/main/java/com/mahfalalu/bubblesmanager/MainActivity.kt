@@ -316,6 +316,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     }
     val totalGood = productions.sumOf { (it.bottles - it.damaged).coerceAtLeast(0) }
     val insights = remember(productions, materials, dailyTarget) { calculateProductionInsights(productions, materials, dailyTarget.toIntOrNull()) }
+    val productionForecast = remember(productions) { forecastNextProductionDay(productions) }
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
@@ -481,6 +482,43 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             }
                         }
                         item { Text("Production insights", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F4F2))
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.AutoGraph, contentDescription = null, tint = Teal)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Production forecast", color = Navy, fontWeight = FontWeight.Bold)
+                                    }
+                                    if (productionForecast.expectedGoodBottles != null) {
+                                        Text(
+                                            productionForecast.expectedGoodBottles.toString(),
+                                            color = Teal,
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text("Estimated good bottles for the next calendar day", color = Navy)
+                                        Text(
+                                            "${productionForecast.method} • ${productionForecast.confidencePercent}% historical-fit indicator",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.DarkGray
+                                        )
+                                    } else {
+                                        Text("Not enough history yet", color = Navy, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Text(productionForecast.explanation, style = MaterialTheme.typography.bodySmall, color = Color.DarkGray)
+                                    Text(
+                                        "${productionForecast.productionDays} production days found in the last ${productionForecast.historyDays} days. Forecasts are estimates, not recorded output.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.DarkGray
+                                    )
+                                }
+                            }
+                        }
                         item { MetricCard("Good bottles today", insights.goodBottlesToday.toString()) }
                         item { MetricCard("Overall damage rate", "%.1f%%".format(insights.damageRatePercent)) }
                         item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
