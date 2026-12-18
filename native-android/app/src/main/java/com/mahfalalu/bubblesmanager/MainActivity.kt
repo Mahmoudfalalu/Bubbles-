@@ -104,6 +104,25 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val todos by dao.todos().collectAsState(initial = emptyList())
     val events by dao.events().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf("Home") }
+    val materials by dao.materials().collectAsState(initial=emptyList())
+    val finance by dao.finance().collectAsState(initial=emptyList())
+    val staff by dao.staff().collectAsState(initial=emptyList())
+    val inventory by dao.inventory().collectAsState(initial=emptyList())
+    var materialName by remember { mutableStateOf("Caps") }
+    var materialOpening by remember { mutableStateOf("0") }
+    var materialReceived by remember { mutableStateOf("0") }
+    var materialUsed by remember { mutableStateOf("0") }
+    var financeKind by remember { mutableStateOf("Expense") }
+    var financeCategory by remember { mutableStateOf("") }
+    var financeAmount by remember { mutableStateOf("") }
+    var financeMemo by remember { mutableStateOf("") }
+    var staffName by remember { mutableStateOf("") }
+    var staffRole by remember { mutableStateOf("") }
+    var staffPhone by remember { mutableStateOf("") }
+    var inventorySize by remember { mutableStateOf("35cl") }
+    var inventoryQty by remember { mutableStateOf("") }
+    var inventoryKind by remember { mutableStateOf("Opening stock") }
+    var inventoryMemo by remember { mutableStateOf("") }
     var runningSince by remember { mutableStateOf<Long?>(null) }
     var elapsed by remember { mutableLongStateOf(0L) }
     var bottleCount by remember { mutableStateOf("0") }
@@ -125,9 +144,9 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
         Scaffold(containerColor = Canvas, bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                listOf("Home", "Production", "To-do", "Events", "Reports").forEach { label ->
+                listOf("Home", "Production", "To-do", "Events", "Stock", "Finance", "Team", "Reports").forEach { label ->
                     NavigationBarItem(selected = tab == label, onClick = { tab = label }, icon = {
-                        Icon(when(label) { "Home" -> Icons.Default.Home; "Production" -> Icons.Default.Factory; "To-do" -> Icons.Default.CheckCircle; "Events" -> Icons.Default.Event; else -> Icons.Default.Assessment }, null)
+                        Icon(when(label) { "Home" -> Icons.Default.Home; "Production" -> Icons.Default.Factory; "To-do" -> Icons.Default.CheckCircle; "Events" -> Icons.Default.Event; "Stock" -> Icons.Default.Inventory; "Finance" -> Icons.Default.Payments; "Team" -> Icons.Default.Groups; else -> Icons.Default.Assessment }, null)
                     }, label = { Text(label) })
                 }
             }
@@ -237,12 +256,51 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         } } } }
                         items(events) { EventRow(it) }
                     }
+                    "Stock" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        item { Text("Stock & packaging",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item { Text("Packaging balance = opening + received - used",color=Color.Gray) }
+                        item { OutlinedTextField(materialName,{materialName=it},label={Text("Material name (Caps / Stickers)")},modifier=Modifier.fillMaxWidth()) }
+                        item { NumberField("Opening quantity",materialOpening){materialOpening=it} }
+                        item { NumberField("Newly received",materialReceived){materialReceived=it} }
+                        item { NumberField("Quantity used",materialUsed){materialUsed=it} }
+                        item { Button(onClick={ val op=materialOpening.toIntOrNull()?:0; val rec=materialReceived.toIntOrNull()?:0; val use=materialUsed.toIntOrNull()?:0; if(materialName.isNotBlank() && op+rec>=use) scope.launch { dao.saveMaterial(MaterialStock(materialName.trim(),op,rec,use));materialReceived="0";materialUsed="0" } },modifier=Modifier.fillMaxWidth()) { Text("Save material balance") } }
+                        items(materials) { m -> MetricCard(m.name,(m.opening+m.received-m.used).toString()+" remaining") }
+                        item { Divider(); Text("Bottle stock movement ledger",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
+                        item { OutlinedTextField(inventorySize,{inventorySize=it},label={Text("Bottle size")},modifier=Modifier.fillMaxWidth()) }
+                        item { NumberField("Bottle quantity",inventoryQty){inventoryQty=it} }
+                        item { OutlinedTextField(inventoryKind,{inventoryKind=it},label={Text("Movement type: Opening / Produced / Dispatch / Sale / Adjustment")},modifier=Modifier.fillMaxWidth()) }
+                        item { OutlinedTextField(inventoryMemo,{inventoryMemo=it},label={Text("Reference / note")},modifier=Modifier.fillMaxWidth()) }
+                        item { Button(onClick={ val q=inventoryQty.toIntOrNull()?:0;if(q>0) scope.launch { dao.addInventory(InventoryEntry(bottleSize=inventorySize,quantity=q,kind=inventoryKind,memo=inventoryMemo,createdAt=System.currentTimeMillis()));inventoryQty="";inventoryMemo="" } },modifier=Modifier.fillMaxWidth()) { Text("Record stock movement") } }
+                        items(inventory.take(40)) { e -> Card { Column(Modifier.padding(12.dp)) { Text(e.bottleSize+" • "+e.quantity+" bottles",fontWeight=FontWeight.Bold);Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)));if(e.memo.isNotBlank()) Text(e.memo,color=Color.Gray) } } }
+                    }
+                    "Finance" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        item { Text("Income & expenses",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item { Text("Net balance: "+ "%.2f".format(finance.filter{it.kind=="Income"}.sumOf{it.amount}-finance.filter{it.kind=="Expense"}.sumOf{it.amount}),style=MaterialTheme.typography.titleLarge,color=Teal,fontWeight=FontWeight.Bold) }
+                        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { FilterChip(financeKind=="Income",{financeKind="Income"},label={Text("Income")});FilterChip(financeKind=="Expense",{financeKind="Expense"},label={Text("Expense")}) } }
+                        item { OutlinedTextField(financeCategory,{financeCategory=it},label={Text("Category")},modifier=Modifier.fillMaxWidth()) }
+                        item { NumberField("Amount",financeAmount){financeAmount=it} }
+                        item { OutlinedTextField(financeMemo,{financeMemo=it},label={Text("Description")},modifier=Modifier.fillMaxWidth()) }
+                        item { Button(onClick={ val a=financeAmount.toDoubleOrNull()?:0.0;if(a>0 && financeCategory.isNotBlank()) scope.launch { dao.addFinance(FinanceEntry(kind=financeKind,category=financeCategory,amount=a,memo=financeMemo,createdAt=System.currentTimeMillis()));financeAmount="";financeMemo="" } },modifier=Modifier.fillMaxWidth()) { Text("Save "+financeKind) } }
+                        items(finance) { e -> Card { Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(e.category,fontWeight=FontWeight.Bold);Text(e.kind+" • "+dateFmt.format(Date(e.createdAt)),color=Color.Gray) };Text("%.2f".format(e.amount),color=if(e.kind=="Income") Teal else Color(0xFFB45353),fontWeight=FontWeight.Bold) } } }
+                    }
+                    "Team" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                        item { Text("Staff & team",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
+                        item { OutlinedTextField(staffName,{staffName=it},label={Text("Employee name")},modifier=Modifier.fillMaxWidth()) }
+                        item { OutlinedTextField(staffRole,{staffRole=it},label={Text("Role / department")},modifier=Modifier.fillMaxWidth()) }
+                        item { OutlinedTextField(staffPhone,{staffPhone=it},label={Text("Phone (optional)")},modifier=Modifier.fillMaxWidth()) }
+                        item { Button(onClick={if(staffName.isNotBlank() && staffRole.isNotBlank()) scope.launch { dao.addStaff(StaffMember(name=staffName,role=staffRole,phone=staffPhone));staffName="";staffRole="";staffPhone="" }},modifier=Modifier.fillMaxWidth()) { Text("Add team member") } }
+                        items(staff) { person -> Card { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(person.name,fontWeight=FontWeight.Bold);Text(person.role+" • "+person.phone,color=Color.Gray) };Switch(person.active,{scope.launch{dao.setStaffActive(person.id,it)}});IconButton(onClick={scope.launch{dao.deleteStaff(person.id)}}){Icon(Icons.Default.Delete,null)} } } }
+                    }
                     else -> LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         item { Text("Reports & insights",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold) }
                         item { MetricCard("Total bottles produced",productions.sumOf{it.bottles}.toString()) }
                         item { MetricCard("Good bottles",totalGood.toString()) }
                         item { MetricCard("Damaged bottles",productions.sumOf{it.damaged}.toString()) }
                         item { MetricCard("Tracked production time",formatDuration(productions.sumOf{it.durationMinutes}*60)) }
+                        item { MetricCard("Income", "%.2f".format(finance.filter{it.kind=="Income"}.sumOf{it.amount})) }
+                        item { MetricCard("Expenses", "%.2f".format(finance.filter{it.kind=="Expense"}.sumOf{it.amount})) }
+                        item { MetricCard("Caps balance",materials.firstOrNull{it.name.equals("Caps",true)}?.let{(it.opening+it.received-it.used).toString()} ?: "Not set") }
+                        item { MetricCard("Stickers balance",materials.firstOrNull{it.name.equals("Stickers",true)}?.let{(it.opening+it.received-it.used).toString()} ?: "Not set") }
                         item { Button(onClick={
                             val lines=productions.joinToString("\n") { "${dateFmt.format(Date(it.date))}, ${it.size}, ${it.bottles}, damaged ${it.damaged}, ${it.durationMinutes} min" }
                             val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report").putExtra(Intent.EXTRA_TEXT,"BUBBLES O² MANAGER\nProduction report\n\n$lines\n\nDeveloper: Mahmoud Falalu")
