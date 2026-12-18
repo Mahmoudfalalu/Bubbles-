@@ -488,7 +488,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
             }
         }
     }
-    BackHandler(enabled=true) { when { showProfileSetup -> Unit; showMoreMenu -> showMoreMenu=false; showProfileEditor -> showProfileEditor=false; tab!="Home" -> tab="Home"; else -> showExitConfirm=true } }
+    BackHandler(enabled=true) { when { showProfileSetup -> showExitConfirm=true; showMoreMenu -> showMoreMenu=false; showProfileEditor -> showProfileEditor=false; tab!="Home" -> tab="Home"; else -> showExitConfirm=true } }
     LaunchedEffect(runningSince) {
         while (runningSince != null) { elapsed = (System.currentTimeMillis() - runningSince!!) / 1000; kotlinx.coroutines.delay(1000) }
     }
@@ -535,7 +535,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 }
             )
         }
-        if(showExitConfirm) AlertDialog(onDismissRequest={showExitConfirm=false},title={Text("Leave Bubbles O²?")},text={Text(if(runningSince!=null)"A production session is still active. Leaving will discard it." else "Do you want to close the app?")},confirmButton={TextButton(onClick={showExitConfirm=false;if(runningSince!=null){runningSince=null;sessionStartedAt=null;elapsed=0};(context as? android.app.Activity)?.finish()}){Text("Leave")}},dismissButton={TextButton(onClick={showExitConfirm=false}){Text("Stay")}})
+        if(showExitConfirm) AlertDialog(onDismissRequest={showExitConfirm=false},title={Text("Leave Bubbles O²?")},text={Text(if(runningSince!=null)"A production session is still active. Leaving will discard it." else "Do you want to close the app?")},confirmButton={TextButton(onClick={showExitConfirm=false;if(runningSince!=null){runningSince=null;sessionStartedAt=null;sessionToken=null;elapsed=0};(context as? android.app.Activity)?.finish()}){Text("Leave")}},dismissButton={TextButton(onClick={showExitConfirm=false}){Text("Stay")}})
         if(confirmDeleteMaterial!=null) AlertDialog(onDismissRequest={confirmDeleteMaterial=null},title={Text("Delete material?")},text={Text("Delete ${confirmDeleteMaterial!!.name}? Historical movement records are retained. Only zero-balance materials can be removed.")},confirmButton={TextButton(onClick={val m=confirmDeleteMaterial;confirmDeleteMaterial=null;if(m!=null)scope.launch{if(m.opening+m.received-m.used-m.damaged==0){dao.deleteMaterial(m.name);android.widget.Toast.makeText(context,"Material deleted; history retained",android.widget.Toast.LENGTH_LONG).show()}else android.widget.Toast.makeText(context,"Adjust balance to zero before deleting",android.widget.Toast.LENGTH_LONG).show()}}){Text("Delete",color=Color.Red)}},dismissButton={TextButton(onClick={confirmDeleteMaterial=null}){Text("Cancel")}})
         if (showRemoveDemoConfirm) {
             AlertDialog(
