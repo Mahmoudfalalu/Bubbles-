@@ -77,7 +77,7 @@ abstract class BubblesDb : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: BubblesDb? = null
         fun get(context: android.content.Context) = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").fallbackToDestructiveMigration().build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BubblesDb::class.java, "bubbles_business.db").build().also { INSTANCE = it }
         }
     }
 }
