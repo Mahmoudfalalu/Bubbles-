@@ -344,6 +344,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var elapsed by remember { mutableLongStateOf(0L) }
     var bottleCount by remember { mutableStateOf("0") }
     var damaged by remember { mutableStateOf("0") }
+    var manualDurationMinutes by remember { mutableStateOf("0") }
     var size by remember { mutableStateOf("35cl") }
     var todoText by remember { mutableStateOf("") }
     var eventTitle by remember { mutableStateOf("") }
@@ -1002,6 +1003,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 NumberField("Additional loose bottles", bottleCount) { bottleCount=it }
                                 Text("Calculated total: " + (((packCount.toIntOrNull() ?: 0) * selectedPackSize) + (bottleCount.toIntOrNull() ?: 0)) + " bottles", color = Teal, fontWeight = FontWeight.Bold)
                                 NumberField("Damaged bottles", damaged) { damaged=it }
+                                NumberField("Production time (minutes, optional)", manualDurationMinutes) { manualDurationMinutes=it }
+                                Text("Enter the actual production duration if you did not use the session timer.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                                 if (materials.isNotEmpty()) {
                                     Divider()
                                     Text("Materials consumed for this batch", fontWeight = FontWeight.SemiBold)
@@ -1013,10 +1016,10 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                     val requested=materials.associate { it.name to (productionConsumption[it.name]?.toIntOrNull() ?: 0) }
                                     val insufficient=materials.firstOrNull { (requested[it.name] ?: 0) > (it.opening+it.received-it.used-it.damaged) }
                                     if(n>0 && d in 0..n && insufficient==null) {
-                                        val record=Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)
+                                        val record=Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=(manualDurationMinutes.toLongOrNull() ?: 0L).coerceAtLeast(0L))
                                         val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
                                         val movements=updated.map { m -> MaterialMovement(materialName=m.name,quantityDelta=-(requested[m.name] ?: 0),movementType="Production consumption",note="Consumed during production") }
-                                        scope.launch { dao.recordProductionAndConsume(record,updated,movements,InventoryEntry(bottleSize=size,quantity=n-d,kind="Production completed",memo="Automatically added from production record",createdAt=record.date)); bottleCount="0";packCount="0";damaged="0";productionConsumption=emptyMap() }
+                                        scope.launch { dao.recordProductionAndConsume(record,updated,movements,InventoryEntry(bottleSize=size,quantity=n-d,kind="Production completed",memo="Automatically added from production record",createdAt=record.date)); bottleCount="0";packCount="0";damaged="0";manualDurationMinutes="0";productionConsumption=emptyMap() }
                                     } else if(insufficient!=null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
                                 }, modifier=Modifier.fillMaxWidth(), enabled=((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))>0 && (damaged.toIntOrNull() ?: 0) <= ((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))) { Text("Save production record") }
                             } }
