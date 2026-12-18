@@ -22,7 +22,8 @@ data class ProductionInsights(
     val goodBottlesThisMonth: Int,
     val targetBottles: Int?,
     val targetAchievementPercent: Double?,
-    val stockBalances: Map<String, Int>
+    val stockBalances: Map<String, Int>,
+    val lowStockMaterials: List<String> = emptyList()
 )
 
 fun calculateProductionInsights(
@@ -71,7 +72,8 @@ fun calculateProductionInsights(
         targetAchievementPercent = dailyTarget?.takeIf { it > 0 }?.let {
             today.sumOf { row -> (row.bottles - row.damaged).coerceAtLeast(0) } * 100.0 / it
         },
-        stockBalances = materials.associate { it.name to (it.opening + it.received - it.used - it.damaged) }
+        stockBalances = materials.associate { it.name to (it.opening + it.received - it.used - it.damaged) },
+        lowStockMaterials = materials.filter { it.minimumStock > 0 && (it.opening + it.received - it.used - it.damaged) <= it.minimumStock }.map { it.name }
     )
 }
 
@@ -82,6 +84,9 @@ fun productionDecisionPrompts(insights: ProductionInsights): List<String> = buil
     }
     insights.stockBalances.filterValues { it <= 0 }.keys.forEach {
         add("$it has no recorded balance. Verify stock before the next production run.")
+    }
+    insights.lowStockMaterials.filter { insights.stockBalances[it] ?: 0 > 0 }.forEach { name ->
+        add("$name is at or below its manager-set reorder level. Plan replenishment before the next production run.")
     }
     if (insights.targetAchievementPercent != null && insights.targetAchievementPercent < 100.0) {
         add("Daily target is %.1f%% complete. %.0f good bottles remain to reach it.".format(
