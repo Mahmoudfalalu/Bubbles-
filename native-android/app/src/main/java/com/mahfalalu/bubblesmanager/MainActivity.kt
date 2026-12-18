@@ -187,6 +187,13 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val reportNotes = remember(notes, reportStartMillis, reportEndMillis, reportAllDates) {
         notes.filter { note -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && note.createdAt >= reportStartMillis && note.createdAt < reportEndMillis) }
     }
+    val pdfExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes) }
+                .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
+                .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val deletedProductions by dao.deletedProduction().collectAsState(initial = emptyList())
     var confirmRestoreBackup by remember { mutableStateOf(false) }
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -211,13 +218,6 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
         if (uri != null) scope.launch {
             runCatching { AdvancedTools.exportProductionCsv(context, uri, reportProductions) }
                 .onSuccess { android.widget.Toast.makeText(context, "CSV report saved", android.widget.Toast.LENGTH_SHORT).show() }
-                .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
-        }
-    }
-    val pdfExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) scope.launch {
-            runCatching { AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes) }
-                .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
     }
