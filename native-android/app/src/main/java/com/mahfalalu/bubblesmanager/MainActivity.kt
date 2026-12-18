@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.CalendarContract
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -100,6 +102,20 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val dao = db.dao()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { AdvancedTools.exportProductionCsv(context, uri, productions) }
+                .onSuccess { android.widget.Toast.makeText(context, "CSV report saved", android.widget.Toast.LENGTH_SHORT).show() }
+                .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+    val pdfExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { AdvancedTools.exportProductionPdf(context, uri, productions) }
+                .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
+                .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val productions by dao.production().collectAsState(initial = emptyList())
     val todos by dao.todos().collectAsState(initial = emptyList())
     val events by dao.events().collectAsState(initial = emptyList())
@@ -306,6 +322,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report").putExtra(Intent.EXTRA_TEXT,"BUBBLES O² MANAGER\nProduction report\n\n$lines\n\nDeveloper: Mahmoud Falalu")
                             context.startActivity(Intent.createChooser(send,"Share report"))
                         },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Share,null); Text("Share production summary") } }
+                        item { OutlinedButton(onClick={ csvExportLauncher.launch("bubbles-production-" + System.currentTimeMillis() + ".csv") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart,null); Spacer(Modifier.width(8.dp)); Text("Export production CSV") } }
+                        item { OutlinedButton(onClick={ pdfExportLauncher.launch("bubbles-production-" + System.currentTimeMillis() + ".pdf") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf,null); Spacer(Modifier.width(8.dp)); Text("Export production PDF") } }
                     }
                 }
             }
