@@ -85,38 +85,97 @@ object AdvancedTools {
         } ?: error("Unable to open the selected file")
     }
 
-    suspend fun exportProductionPdf(context: Context, uri: Uri, rows: List<Production>) = withContext(Dispatchers.IO) {
+    suspend fun exportProductionPdf(context: Context, uri: Uri, rows: List<Production>, notes: List<BusinessNote> = emptyList()) = withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(uri)?.use { output -> writeProductionPdf(output, rows, notes) }
+            ?: error("Unable to open the selected file")
+    }
+
+    suspend fun createProductionPdfFile(context: Context, rows: List<Production>, notes: List<BusinessNote> = emptyList()): java.io.File = withContext(Dispatchers.IO) {
+        val directory = java.io.File(context.cacheDir, "shared-reports").apply { mkdirs() }
+        val file = java.io.File(directory, "bubbles-production-report-${System.currentTimeMillis()}.pdf")
+        file.outputStream().use { writeProductionPdf(it, rows, notes) }
+        file
+    }
+
+    private fun writeProductionPdf(output: java.io.OutputStream, rows: List<Production>, notes: List<BusinessNote>) {
         val doc = PdfDocument()
-        val pageWidth = 595
-        val pageHeight = 842
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
-        var pageNumber = 1
-        var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-        var canvas = page.canvas
-        var y = 48f
-        fun header() {
-            paint.textSize = 18f; paint.isFakeBoldText = true
-            canvas.drawText("BUBBLES O² MANAGER", 36f, y, paint)
-            y += 22f; paint.textSize = 10f; paint.isFakeBoldText = false
-            canvas.drawText("Production report • Generated " + java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), 36f, y, paint)
-            y += 26f
-        }
-        header()
-        rows.forEach { p ->
-            if (y > pageHeight - 50) {
-                doc.finishPage(page)
-                pageNumber++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-                canvas = page.canvas; y = 48f; header()
+        try {
+            val pageWidth = 595
+            val pageHeight = 842
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
+            var pageNumber = 1
+            var page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+            var canvas = page.canvas
+            var y = 48f
+            fun nextPageIfNeeded(height: Float = 18f) {
+                if (y + height > pageHeight - 48f) {
+                    doc.finishPage(page)
+                    pageNumber++
+                    page = doc.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                    canvas = page.canvas
+                    y = 48f
+                    paint.textSize = 10f
+                    paint.isFakeBoldText = true
+                    canvas.drawText("BUBBLES O² MANAGER • CONTINUED", 36f, y, paint)
+                    paint.isFakeBoldText = false
+                    y += 24f
+                }
             }
-            val line = "${java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(p.date))} | ${p.size} | ${p.bottles} bottles | ${p.damaged} damaged | ${p.durationMinutes} min"
-            canvas.drawText(line.take(105), 36f, y, paint)
-            y += 17f
-            if (p.note.isNotBlank()) { canvas.drawText(("Note: " + p.note).take(105), 48f, y, paint); y += 15f }
-        }
-        doc.finishPage(page)
-        context.contentResolver.openOutputStream(uri)?.use { doc.writeTo(it) } ?: error("Unable to open the selected file")
-        doc.close()
+            paint.textSize = 18f
+            paint.isFakeBoldText = true
+            canvas.drawText("BUBBLES O² MANAGER", 36f, y, paint)
+            y += 22f
+            paint.textSize = 10f
+            paint.isFakeBoldText = false
+            canvas.drawText("Production report • Generated " + java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), 36f, y, paint)
+            y += 24f
+            val total = rows.sumOf { it.bottles }
+            val damaged = rows.sumOf { it.damaged }
+            val good = (total - damaged).coerceAtLeast(0)
+            paint.isFakeBoldText = true
+            canvas.drawText("SUMMARY", 36f, y, paint)
+            paint.isFakeBoldText = false
+            y += 16f
+            canvas.drawText("Records: ${rows.size}   Produced: $total   Good: $good   Damaged: $damaged", 36f, y, paint)
+            y += 24f
+            paint.isFakeBoldText = true
+            canvas.drawText("PRODUCTION RECORDS", 36f, y, paint)
+            paint.isFakeBoldText = false
+            y += 18f
+            if (rows.isEmpty()) { canvas.drawText("No production records in the selected date range.", 36f, y, paint); y += 18f }
+            rows.sortedBy { it.date }.forEach { p ->
+                nextPageIfNeeded(if (p.note.isNotBlank()) 34f else 18f)
+                val line = "${java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(p.date))} | ${p.size} | ${p.bottles} bottles | ${p.damaged} damaged | ${(p.bottles-p.damaged).coerceAtLeast(0)} good | ${p.durationMinutes} min"
+                canvas.drawText(line.take(110), 36f, y, paint)
+                y += 16f
+                if (p.note.isNotBlank()) { nextPageIfNeeded(); canvas.drawText(("Note: " + p.note).take(110), 48f, y, paint); y += 16f }
+            }
+            if (notes.isNotEmpty()) {
+                nextPageIfNeeded(40f)
+                y += 8f
+                paint.isFakeBoldText = true
+                canvas.drawText("MANAGER'S DAILY NOTES", 36f, y, paint)
+                paint.isFakeBoldText = false
+                y += 18f
+                notes.sortedBy { it.createdAt }.forEach { note ->
+                    nextPageIfNeeded(36f)
+                    val stamp = java.text.SimpleDateFormat("dd MMM yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(note.createdAt))
+                    paint.isFakeBoldText = true
+                    canvas.drawText("$stamp • ${note.title}".take(105), 36f, y, paint)
+                    paint.isFakeBoldText = false
+                    y += 15f
+                    note.body.lines().forEach { line ->
+                        nextPageIfNeeded()
+                        canvas.drawText(line.take(110), 48f, y, paint)
+                        y += 14f
+                    }
+                    if (note.attachmentPath != null) { nextPageIfNeeded(); canvas.drawText("[Photo attachment saved in app; not embedded in PDF]", 48f, y, paint); y += 14f }
+                    y += 5f
+                }
+            }
+            doc.finishPage(page)
+            doc.writeTo(output)
+        } finally { doc.close() }
     }
 
     /**
