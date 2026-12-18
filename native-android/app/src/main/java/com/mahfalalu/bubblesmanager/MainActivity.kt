@@ -57,9 +57,10 @@ data class BusinessEvent(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
 @Dao interface BusinessDao {
     @Query("SELECT * FROM production ORDER BY date DESC") fun production(): kotlinx.coroutines.flow.Flow<List<Production>>
     @Insert suspend fun addProduction(row: Production)
-    @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>) {
+    @Transaction suspend fun recordProductionAndConsume(row: Production, updatedMaterials: List<MaterialStock>, movements: List<MaterialMovement>) {
         addProduction(row)
         updatedMaterials.forEach { saveMaterial(it) }
+        movements.forEach { addMaterialMovement(it) }
     }
     @Query("SELECT * FROM todos ORDER BY done ASC, id DESC") fun todos(): kotlinx.coroutines.flow.Flow<List<Todo>>
     @Insert suspend fun addTodo(row: Todo)
@@ -458,7 +459,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                         if (runningSince != null && produced > 0 && damagedCount in 0..produced && insufficient == null) {
                                             val record=Production(date=System.currentTimeMillis(),size=size,bottles=produced,damaged=damagedCount,durationMinutes=elapsed/60)
                                             val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
-                                            scope.launch { dao.recordProductionAndConsume(record,updated); runningSince=null; elapsed=0; bottleCount="0"; damaged="0"; productionConsumption=emptyMap() }
+                                            val movements=updated.map { m -> MaterialMovement(materialName=m.name,quantityDelta=-(requested[m.name] ?: 0),movementType="Production consumption",note="Consumed during production") }
+                                            scope.launch { dao.recordProductionAndConsume(record,updated,movements); runningSince=null; elapsed=0; bottleCount="0"; damaged="0"; productionConsumption=emptyMap() }
                                         } else if (insufficient != null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
                                         else android.widget.Toast.makeText(context,"Enter a valid production quantity and damage count",android.widget.Toast.LENGTH_SHORT).show()
                                     }) { Icon(Icons.Default.Stop, null); Text("Stop & save") }
@@ -501,7 +503,8 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                     if(n>0 && d in 0..n && insufficient==null) {
                                         val record=Production(date=System.currentTimeMillis(),size=size,bottles=n,damaged=d,durationMinutes=0)
                                         val updated=materials.mapNotNull { m -> val q=requested[m.name] ?: 0; if(q>0) m.copy(used=m.used+q) else null }
-                                        scope.launch { dao.recordProductionAndConsume(record,updated); bottleCount="0";packCount="0";damaged="0";productionConsumption=emptyMap() }
+                                        val movements=updated.map { m -> MaterialMovement(materialName=m.name,quantityDelta=-(requested[m.name] ?: 0),movementType="Production consumption",note="Consumed during production") }
+                                        scope.launch { dao.recordProductionAndConsume(record,updated,movements); bottleCount="0";packCount="0";damaged="0";productionConsumption=emptyMap() }
                                     } else if(insufficient!=null) android.widget.Toast.makeText(context,"Insufficient ${insufficient.name} stock",android.widget.Toast.LENGTH_LONG).show()
                                 }, modifier=Modifier.fillMaxWidth(), enabled=((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))>0 && (damaged.toIntOrNull() ?: 0) <= ((packCount.toIntOrNull() ?: 0) * selectedPackSize + (bottleCount.toIntOrNull() ?: 0))) { Text("Save production record") }
                             } }
