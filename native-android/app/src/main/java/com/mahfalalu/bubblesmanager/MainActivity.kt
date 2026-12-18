@@ -201,6 +201,18 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val reportProductions = remember(productions, reportStartMillis, reportEndMillis, reportAllDates) {
         productions.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.date >= reportStartMillis && row.date < reportEndMillis) }
     }
+    val materials by dao.materials().collectAsState(initial=emptyList())
+    val materialMovements by dao.materialMovements().collectAsState(initial=emptyList())
+    val finance by dao.finance().collectAsState(initial=emptyList())
+    val staff by dao.staff().collectAsState(initial=emptyList())
+    val inventory by dao.inventory().collectAsState(initial=emptyList())
+    val reportInventory = remember(inventory, reportStartMillis, reportEndMillis, reportAllDates) {
+        inventory.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.createdAt >= reportStartMillis && row.createdAt < reportEndMillis) }
+    }
+    val reportFinance = remember(finance, reportStartMillis, reportEndMillis, reportAllDates) {
+        finance.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.createdAt >= reportStartMillis && row.createdAt < reportEndMillis) }
+    }
+
     val todos by dao.todos().collectAsState(initial = emptyList())
     val notes by dao.notes().collectAsState(initial = emptyList())
     val reportNotes = remember(notes, reportStartMillis, reportEndMillis, reportAllDates) {
@@ -265,17 +277,6 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var newPackSize by remember { mutableStateOf("") }
     var packCount by remember { mutableStateOf("0") }
     var selectedPackSize by remember { mutableIntStateOf(12) }
-    val materials by dao.materials().collectAsState(initial=emptyList())
-    val materialMovements by dao.materialMovements().collectAsState(initial=emptyList())
-    val finance by dao.finance().collectAsState(initial=emptyList())
-    val staff by dao.staff().collectAsState(initial=emptyList())
-    val inventory by dao.inventory().collectAsState(initial=emptyList())
-    val reportInventory = remember(inventory, reportStartMillis, reportEndMillis, reportAllDates) {
-        inventory.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.createdAt >= reportStartMillis && row.createdAt < reportEndMillis) }
-    }
-    val reportFinance = remember(finance, reportStartMillis, reportEndMillis, reportAllDates) {
-        finance.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.createdAt >= reportStartMillis && row.createdAt < reportEndMillis) }
-    }
     var materialName by remember { mutableStateOf("Caps") }
     var materialOpening by remember { mutableStateOf("0") }
     var materialReceived by remember { mutableStateOf("0") }
