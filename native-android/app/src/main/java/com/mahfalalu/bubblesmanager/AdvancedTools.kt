@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
@@ -82,6 +84,42 @@ object AdvancedTools {
         doc.finishPage(page)
         context.contentResolver.openOutputStream(uri)?.use { doc.writeTo(it) } ?: error("Unable to open the selected file")
         doc.close()
+    }
+
+    /**
+     * Creates a portable offline backup containing the Room database, app preferences and
+     * private note-photo attachments. The archive is not encrypted; users should store it safely.
+     */
+    suspend fun exportFullBackup(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        val db = BubblesDb.get(context)
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { }
+        val databaseFile = context.getDatabasePath("bubbles_business.db")
+        require(databaseFile.exists()) { "No local database exists yet" }
+        context.contentResolver.openOutputStream(uri)?.use { raw ->
+            ZipOutputStream(raw).use { zip ->
+                fun addFile(file: java.io.File, entryName: String) {
+                    if (!file.isFile) return
+                    zip.putNextEntry(ZipEntry(entryName))
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+                addFile(databaseFile, "database/bubbles_business.db")
+                val prefsDir = java.io.File(context.applicationInfo.dataDir, "shared_prefs")
+                prefsDir.listFiles()?.filter { it.isFile && it.extension == "xml" }?.forEach {
+                    addFile(it, "shared_prefs/" + it.name)
+                }
+                val notesDir = java.io.File(context.filesDir, "notes")
+                notesDir.walkTopDown().filter { it.isFile }.forEach {
+                    addFile(it, "files/notes/" + it.relativeTo(notesDir).invariantSeparatorsPath)
+                }
+                zip.putNextEntry(ZipEntry("BACKUP_INFO.txt"))
+                zip.write(("Bubbles O² Production Manager backup\\nCreated: " +
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                    "\\nIncludes: Room database, app shared preferences, and note photo attachments.\\n" +
+                    "This archive is not encrypted. Keep it in a private, trusted location.\\n").toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        } ?: error("Unable to open the selected backup destination")
     }
 
     /** Copies the local Room database to a user-selected destination. Keep the app open only after copy completes. */
