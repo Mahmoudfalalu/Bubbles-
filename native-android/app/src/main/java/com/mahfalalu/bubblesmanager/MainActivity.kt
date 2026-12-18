@@ -417,7 +417,6 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 android.widget.Toast.makeText(context, "Production settings saved", android.widget.Toast.LENGTH_SHORT).show()
                             }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("Save production settings") }
                         }
-                    }
                         item {
                             Divider()
                             Text("About this app", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -443,6 +442,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 }
                             }
                         }
+                    }
                     "Production" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item { Text("Production session", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
                         item {
