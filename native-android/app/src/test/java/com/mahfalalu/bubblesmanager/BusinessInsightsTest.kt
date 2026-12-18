@@ -29,14 +29,14 @@ class BusinessInsightsTest {
     }
 
     @Test fun replenishmentRequiresReliableUsageHistory() {
-        val stock = MaterialStock(name="Caps", opening=100, received=0, used=0, unit="pcs")
+        val stock = MaterialStock(name="Caps", opening=2, received=0, used=0, unit="pcs")
         val movements = listOf(
             MaterialMovement(materialName="Caps", quantityDelta=-10, movementType="consumption", createdAt=10_000L),
             MaterialMovement(materialName="Caps", quantityDelta=-10, movementType="consumption", createdAt=86_410_000L),
             MaterialMovement(materialName="Caps", quantityDelta=-10, movementType="consumption", createdAt=172_810_000L)
         )
         val recommendations = recommendMaterialReplenishment(listOf(stock), movements, leadTimeDays=7, safetyDays=7, nowMillis=172_820_000L)
-        assertNotNull(recommendations)
+        assertEquals(1, recommendations.size)\n        assertEquals(13, recommendations.single().suggestedOrderQuantity)
     }
 
     @Test fun productionForecastDoesNotInventAnEstimateFromSparseHistory() {
