@@ -318,6 +318,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val insights = remember(productions, materials, dailyTarget) { calculateProductionInsights(productions, materials, dailyTarget.toIntOrNull()) }
     val productionForecast = remember(productions) { forecastNextProductionDay(productions) }
     val productionQualityAlert = remember(productions) { detectProductionQualityAlert(productions) }
+    val materialRunway = remember(materials, materialMovements) { estimateMaterialRunway(materials, materialMovements) }
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
@@ -517,6 +518,29 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.DarkGray
                                     )
+                                }
+                            }
+                        }
+                        if (materialRunway.isNotEmpty()) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF2E2))) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Inventory, contentDescription = null, tint = Color(0xFFB96B16))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Material stock runway", color = Navy, fontWeight = FontWeight.Bold)
+                                        }
+                                        materialRunway.take(4).forEach { runway ->
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(runway.materialName, color = Navy, fontWeight = FontWeight.SemiBold)
+                                                    Text("${runway.currentBalance} ${runway.unit} remaining • ${"%.1f".format(runway.averageDailyUsage)} ${runway.unit}/day estimated", color = Color.DarkGray, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                Text(if (runway.estimatedDaysRemaining < 1.0) "<1 day" else "~${runway.estimatedDaysRemaining.toInt()} days", color = if (runway.estimatedDaysRemaining <= 3.0) Color(0xFFB45353) else Teal, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        Text("Estimate from recorded usage over 28 days; actual consumption and available stock may vary.", color = Color.DarkGray, style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
