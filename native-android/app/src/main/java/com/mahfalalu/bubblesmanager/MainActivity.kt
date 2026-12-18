@@ -45,7 +45,7 @@ data class Production(@PrimaryKey(autoGenerate = true) val id: Long = 0, val dat
 data class BusinessNote(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val body: String, val attachmentPath: String? = null, val createdAt: Long = System.currentTimeMillis(), val updatedAt: Long = System.currentTimeMillis())
 @Entity(tableName = "todos")
 data class Todo(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val done: Boolean = false, val dueAt: Long? = null)
-@Entity(tableName = "material_movements")
+@Entity(tableName = "material_movements", indices = [Index(value = ["productionId"])])
 data class MaterialMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val materialName: String, val quantityDelta: Int, val movementType: String, val note: String = "", val createdAt: Long = System.currentTimeMillis(), val productionId: Long? = null)
 @Entity(tableName = "materials")
 data class MaterialStock(@PrimaryKey val name: String, val opening: Int = 0, val received: Int = 0, val used: Int = 0, val unit: String = "pcs", val damaged: Int = 0)
