@@ -107,19 +107,19 @@ object AdvancedTools {
     suspend fun exportProductionPdf(
         context: Context, uri: Uri, rows: List<Production>, notes: List<BusinessNote> = emptyList(),
         periodInventory: List<InventoryEntry> = emptyList(), periodFinance: List<FinanceEntry> = emptyList(),
-        materials: List<MaterialStock> = emptyList(), periodLabel: String = "Selected period",
-        allInventory: List<InventoryEntry> = periodInventory
+        materials: List<MaterialStock> = emptyList(), materialMovements: List<MaterialMovement> = emptyList(),
+        periodLabel: String = "Selected period", allInventory: List<InventoryEntry> = periodInventory
     ) = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(uri)?.use { output ->
-            writeProductionPdf(output, rows, notes, periodInventory, periodFinance, materials, periodLabel, allInventory)
+            writeProductionPdf(output, rows, notes, periodInventory, periodFinance, materials, materialMovements, periodLabel, allInventory)
         } ?: error("Unable to open the selected file")
     }
 
     suspend fun createProductionPdfFile(
         context: Context, rows: List<Production>, notes: List<BusinessNote> = emptyList(),
         periodInventory: List<InventoryEntry> = emptyList(), periodFinance: List<FinanceEntry> = emptyList(),
-        materials: List<MaterialStock> = emptyList(), periodLabel: String = "Selected period",
-        allInventory: List<InventoryEntry> = periodInventory
+        materials: List<MaterialStock> = emptyList(), materialMovements: List<MaterialMovement> = emptyList(),
+        periodLabel: String = "Selected period", allInventory: List<InventoryEntry> = periodInventory
     ): java.io.File = withContext(Dispatchers.IO) {
         val directory = java.io.File(context.cacheDir, "shared-reports").apply { mkdirs() }
         val file = java.io.File(directory, "bubbles-production-report-${System.currentTimeMillis()}.pdf")
@@ -130,7 +130,8 @@ object AdvancedTools {
     private fun writeProductionPdf(
         output: java.io.OutputStream, rows: List<Production>, notes: List<BusinessNote>,
         periodInventory: List<InventoryEntry>, periodFinance: List<FinanceEntry>,
-        materials: List<MaterialStock>, periodLabel: String, allInventory: List<InventoryEntry>
+        materials: List<MaterialStock>, materialMovements: List<MaterialMovement>,
+        periodLabel: String, allInventory: List<InventoryEntry>
     ) {
         val doc = PdfDocument()
         try {
@@ -203,6 +204,25 @@ object AdvancedTools {
                 "Expenses recorded: " + String.format(java.util.Locale.getDefault(), "%.2f", expenses),
                 "Net recorded cash movement: " + String.format(java.util.Locale.getDefault(), "%.2f", income - expenses)
             ).forEach { line -> nextPageIfNeeded(); canvas.drawText(line, 36f, y, paint); y += 15f }
+            nextPageIfNeeded(40f)
+            y += 6f
+            paint.isFakeBoldText = true
+            canvas.drawText("MATERIAL MOVEMENTS • $periodLabel", 36f, y, paint)
+            paint.isFakeBoldText = false
+            y += 17f
+            if (materialMovements.isEmpty()) {
+                canvas.drawText("No material movements recorded in this period.", 36f, y, paint)
+                y += 15f
+            } else {
+                materialMovements.groupBy { it.materialName }.toSortedMap().forEach { (name, movements) ->
+                    val received = movements.filter { it.quantityDelta > 0 }.sumOf { it.quantityDelta }
+                    val used = movements.filter { it.quantityDelta < 0 && (it.movementType.contains("consumption", true) || it.movementType.contains("usage", true)) }.sumOf { -it.quantityDelta }
+                    val waste = movements.filter { it.quantityDelta < 0 && it.movementType.contains("damage", true) }.sumOf { -it.quantityDelta }
+                    nextPageIfNeeded()
+                    canvas.drawText("$name • received: $received • used: $used • damaged/waste: $waste", 36f, y, paint)
+                    y += 15f
+                }
+            }
             nextPageIfNeeded(40f)
             y += 6f
             paint.isFakeBoldText = true
