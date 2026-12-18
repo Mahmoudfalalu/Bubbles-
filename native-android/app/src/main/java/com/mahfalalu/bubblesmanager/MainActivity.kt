@@ -373,6 +373,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                         TextButton(onClick = {
                                             if (packOptions.size > 1) {
                                                 packOptions = packOptions.filterNot { it == pack }
+                                                if (selectedPackSize == pack) selectedPackSize = packOptions.first()
                                                 configPrefs.edit().putString("pack_options", packOptions.joinToString(",")).apply()
                                             }
                                         }) { Text("Remove") }
@@ -405,6 +406,31 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("Save production settings") }
                         }
                     }
+                        item {
+                            Divider()
+                            Text("About this app", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Card(shape = RoundedCornerShape(18.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Bubbles O² Production Manager", fontWeight = FontWeight.Bold, color = Navy)
+                                    Text("Developed by Mahmoud Falalu", color = Navy)
+                                    Text("GitHub: Mahmoudfalalu", color = Teal)
+                                    Text("Email: mahmudfalalumahfal@gmail.com", color = Teal)
+                                    OutlinedButton(onClick = {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Mahmoudfalalu"))) }
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Icon(Icons.Default.Code, null); Spacer(Modifier.width(8.dp)); Text("View developer GitHub")
+                                    }
+                                    OutlinedButton(onClick = {
+                                        val mail = Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:mahmudfalalumahfal@gmail.com"))
+                                            .putExtra(Intent.EXTRA_SUBJECT, "Bubbles O² Production Manager")
+                                        runCatching { context.startActivity(mail) }
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Icon(Icons.Default.Email, null); Spacer(Modifier.width(8.dp)); Text("Contact developer")
+                                    }
+                                    Text("App version and support information", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                                }
+                            }
+                        }
                     "Production" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item { Text("Production session", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
                         item {
