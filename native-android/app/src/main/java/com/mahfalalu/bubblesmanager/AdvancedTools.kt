@@ -460,7 +460,10 @@ object AdvancedTools {
                 }
             } ?: error("Unable to read selected backup")
             val manifestFile = java.io.File(staged, "BACKUP_MANIFEST.sha256")
-            if (manifestFile.isFile) {
+            require(manifestFile.isFile && manifestFile.length() > 0L) {
+                "Backup checksum manifest is missing or empty"
+            }
+            run {
                 val expected = linkedMapOf<String, String>()
                 manifestFile.readLines(Charsets.UTF_8).filter { it.isNotBlank() }.forEach { line ->
                     val split = line.split(Regex("\\s{2,}"), limit = 2)
