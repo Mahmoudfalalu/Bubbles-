@@ -395,6 +395,9 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val productionForecast = remember(productions) { forecastNextProductionDay(productions) }
     val productionQualityAlert = remember(productions) { detectProductionQualityAlert(productions) }
     val materialRunway = remember(materials, materialMovements) { estimateMaterialRunway(materials, materialMovements) }
+    val materialEfficiency = remember(productions, materialMovements) { calculateMaterialEfficiency(productions, materialMovements) }
+    val throughput = remember(productions) { analyzeThroughput(productions) }
+    val replenishment = remember(materials, materialMovements) { recommendMaterialReplenishment(materials, materialMovements) }
     val scale by animateFloatAsState(if (runningSince != null) 1.04f else 1f, label = "sessionPulse")
 
     MaterialTheme(
@@ -815,6 +818,57 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                             Text(alert.message, color = Navy, style = MaterialTheme.typography.bodyMedium)
                                             Text("Statistical alert • verify the source records", color = Color.DarkGray, style = MaterialTheme.typography.labelSmall)
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(18.dp)) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    Text("Throughput & recorded time", style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold, color=Navy)
+                                    DashboardMetricPair("Good bottles / run hour", throughput.bottlesPerRunHour?.let { "%.1f".format(it) } ?: "—",
+                                        "Recorded run time", formatDuration(throughput.recordedRunMinutes * 60),
+                                        Icons.Default.Speed, Icons.Default.Timer)
+                                    Text("${throughput.sessionCount} production records • ${"%.1f".format(throughput.averageSessionMinutes)} min average session", style=MaterialTheme.typography.bodySmall, color=Color.DarkGray)
+                                    Text("Observed gaps between recorded sessions: ${throughput.observedGapMinutes} min (longest ${throughput.longestObservedGapMinutes} min). These are not confirmed machine downtime.", style=MaterialTheme.typography.labelSmall, color=Color.DarkGray)
+                                }
+                            }
+                        }
+                        if (materialEfficiency.isNotEmpty()) {
+                            item {
+                                Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(18.dp), colors=CardDefaults.cardColors(containerColor=Color(0xFFE8F4F2))) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                        Text("Material efficiency & waste", style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold, color=Navy)
+                                        materialEfficiency.take(5).forEach { row ->
+                                            Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                                Text(row.materialName, fontWeight=FontWeight.SemiBold, color=Navy)
+                                                Text("Consumed: ${row.consumed} • recorded waste: ${row.recordedWaste}", style=MaterialTheme.typography.bodySmall)
+                                                Text(row.usagePerGoodBottle?.let { "${"%.4f".format(it)} units per good bottle" } ?: "Not enough linked good-bottle output",
+                                                    style=MaterialTheme.typography.bodySmall, color=Teal)
+                                                Text(row.wasteSharePercent?.let { "${"%.1f".format(it)}% of recorded material outflow marked waste" } ?: "No recorded waste ratio",
+                                                    style=MaterialTheme.typography.labelSmall, color=Color.DarkGray)
+                                            }
+                                            if (row != materialEfficiency.take(5).last()) HorizontalDivider()
+                                        }
+                                        Text("Only production-linked material movements are included; missing or unlinked movements can make these figures incomplete.", style=MaterialTheme.typography.labelSmall, color=Color.DarkGray)
+                                    }
+                                }
+                            }
+                        }
+                        if (replenishment.isNotEmpty()) {
+                            item {
+                                Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(18.dp), colors=CardDefaults.cardColors(containerColor=Color(0xFFFFF2E2))) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                        Text("Replenishment recommendations", style=MaterialTheme.typography.titleMedium, fontWeight=FontWeight.Bold, color=Navy)
+                                        replenishment.take(5).forEach { item ->
+                                            Column(verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                                Text(item.materialName, fontWeight=FontWeight.SemiBold, color=Navy)
+                                                Text("Balance ${item.currentBalance} • estimated runway ${"%.1f".format(item.estimatedDaysRemaining)} days", style=MaterialTheme.typography.bodySmall)
+                                                Text("Suggested order: ${item.suggestedOrderQuantity} • review within ${item.reorderWithinDays} days", color=Color(0xFF9A5B13), fontWeight=FontWeight.Bold)
+                                                Text(item.reason, style=MaterialTheme.typography.labelSmall, color=Color.DarkGray)
+                                            }
+                                        }
+                                        Text("Planning estimates only. Confirm supplier lead time, stock count and purchasing needs before ordering.", style=MaterialTheme.typography.labelSmall, color=Color.DarkGray)
                                     }
                                 }
                             }
