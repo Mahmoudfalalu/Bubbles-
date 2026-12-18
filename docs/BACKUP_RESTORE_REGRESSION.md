@@ -28,9 +28,9 @@ This is a device-level acceptance checklist. A green CI build does not prove And
 Expected: restore rejects the archive before changing the live database, preferences, or note attachments.
 
 ## Restore success and rollback checks
-1. Restore a valid version-9 backup over a populated test profile.
+1. Restore a valid version-10 backup over a populated test profile.
 2. Confirm production, audit history, materials, movement ledger, notes/photos, preferences, and other records match the backup.
-3. Restore a supported older schema backup (versions 2–8) and verify Room migrations complete.
+3. Restore a supported older schema backup (versions 2–9) and verify Room migrations complete.
 4. Simulate a failure after staging begins but during live-file replacement (test build/fault injection only).
 5. Confirm rollback restores the original database, preferences, and note photos, and that no stale WAL/SHM file is replayed.
 6. Force-stop/relaunch after restore; verify the app opens and Room integrity checks pass.
