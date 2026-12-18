@@ -934,73 +934,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                     usage.forEach { movement ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(movement.materialName, modifier = Modifier.weight(1f))
-                            Text("${'
-        AlertDialog(
-            onDismissRequest = { confirmRestoreBackup = false },
-            title = { Text("Replace current business data?") },
-            text = { Text("Restoring replaces the current database, app settings and note photos with the selected backup. Export a fresh backup first if you may need the current records.") },
-            confirmButton = { TextButton(onClick = { confirmRestoreBackup = false; restoreBackupLauncher.launch(arrayOf("application/zip")) }) { Text("Choose backup") } },
-            dismissButton = { TextButton(onClick = { confirmRestoreBackup = false }) { Text("Cancel") } }
-        )
-    }
-}
-
-@Composable private fun Metric(label:String,value:String) { Surface(color=Color.White.copy(.13f),shape=RoundedCornerShape(14.dp)) { Column(Modifier.padding(10.dp)) { Text(value,color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text(label,color=Color.White.copy(.8f),style=MaterialTheme.typography.labelSmall) } } }
-@Composable private fun MetricCard(label:String,value:String) { Card(shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f),color=Color.Gray);Text(value,color=Navy,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) } } }
-@Composable private fun NumberField(label:String,value:String,onChange:(String)->Unit) { OutlinedTextField(value,onChange,label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),singleLine=true) }
-@Composable private fun TodoRow(todo:Todo,onToggle:()->Unit,onDelete:()->Unit) { Card(shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) { Checkbox(todo.done,{onToggle()});Text(todo.title,Modifier.weight(1f),color=if(todo.done) Color.Gray else Navy);IconButton(onClick=onDelete){Icon(Icons.Default.Delete,null,tint=Color.Gray)} } } }
-@Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } } }
-private fun formatDuration(seconds:Long):String { val h=seconds/3600;val m=(seconds%3600)/60;val s=seconds%60;return "%02d:%02d:%02d".format(h,m,s) }
-private fun parseDateTime(date:String,time:String):Long? = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).apply{isLenient=false}.parse("$date $time")!!.time }.getOrNull()
-
-private fun greetingForNow(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
-
-@Composable private fun MaterialConsumptionFields(
-    materials: List<MaterialStock>,
-    values: Map<String, String>,
-    onValueChange: (String, String) -> Unit
-) {
-    materials.forEach { material ->
-        val balance = material.opening + material.received - material.used - material.damaged
-        NumberField("${material.name} used (available: $balance)", values[material.name] ?: "0") {
-            onValueChange(material.name, it)
-        }
-    }
-}
-}{kotlin.math.abs(movement.quantityDelta)} ${'
-        AlertDialog(
-            onDismissRequest = { confirmRestoreBackup = false },
-            title = { Text("Replace current business data?") },
-            text = { Text("Restoring replaces the current database, app settings and note photos with the selected backup. Export a fresh backup first if you may need the current records.") },
-            confirmButton = { TextButton(onClick = { confirmRestoreBackup = false; restoreBackupLauncher.launch(arrayOf("application/zip")) }) { Text("Choose backup") } },
-            dismissButton = { TextButton(onClick = { confirmRestoreBackup = false }) { Text("Cancel") } }
-        )
-    }
-}
-
-@Composable private fun Metric(label:String,value:String) { Surface(color=Color.White.copy(.13f),shape=RoundedCornerShape(14.dp)) { Column(Modifier.padding(10.dp)) { Text(value,color=Color.White,fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge);Text(label,color=Color.White.copy(.8f),style=MaterialTheme.typography.labelSmall) } } }
-@Composable private fun MetricCard(label:String,value:String) { Card(shape=RoundedCornerShape(18.dp)) { Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically) { Text(label,Modifier.weight(1f),color=Color.Gray);Text(value,color=Navy,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) } } }
-@Composable private fun NumberField(label:String,value:String,onChange:(String)->Unit) { OutlinedTextField(value,onChange,label={Text(label)},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),singleLine=true) }
-@Composable private fun TodoRow(todo:Todo,onToggle:()->Unit,onDelete:()->Unit) { Card(shape=RoundedCornerShape(16.dp)) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically) { Checkbox(todo.done,{onToggle()});Text(todo.title,Modifier.weight(1f),color=if(todo.done) Color.Gray else Navy);IconButton(onClick=onDelete){Icon(Icons.Default.Delete,null,tint=Color.Gray)} } } }
-@Composable private fun EventRow(event:BusinessEvent) { Card(shape=RoundedCornerShape(16.dp)) { Column(Modifier.padding(14.dp)) { Text(event.title,fontWeight=FontWeight.Bold,color=Navy);Text(dateFmt.format(Date(event.startsAt)),color=Teal);if(event.details.isNotBlank()) Text(event.details,color=Color.Gray) } } }
-private fun formatDuration(seconds:Long):String { val h=seconds/3600;val m=(seconds%3600)/60;val s=seconds%60;return "%02d:%02d:%02d".format(h,m,s) }
-private fun parseDateTime(date:String,time:String):Long? = runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.US).apply{isLenient=false}.parse("$date $time")!!.time }.getOrNull()
-
-private fun greetingForNow(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) { in 5..11 -> "Good morning"; in 12..16 -> "Good afternoon"; else -> "Good evening" }
-
-@Composable private fun MaterialConsumptionFields(
-    materials: List<MaterialStock>,
-    values: Map<String, String>,
-    onValueChange: (String, String) -> Unit
-) {
-    materials.forEach { material ->
-        val balance = material.opening + material.received - material.used - material.damaged
-        NumberField("${material.name} used (available: $balance)", values[material.name] ?: "0") {
-            onValueChange(material.name, it)
-        }
-    }
-}
-}{movement.note.takeIf { it.isNotBlank() } ?: ""}", color = Teal, fontWeight = FontWeight.SemiBold)
+                            Text("${kotlin.math.abs(movement.quantityDelta)} ${movement.note}", color = Teal, fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Text("Consumption is linked to this production record in the stock audit ledger.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
