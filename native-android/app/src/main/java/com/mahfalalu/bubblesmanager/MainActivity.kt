@@ -265,6 +265,12 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val finance by dao.finance().collectAsState(initial=emptyList())
     val staff by dao.staff().collectAsState(initial=emptyList())
     val inventory by dao.inventory().collectAsState(initial=emptyList())
+    val reportInventory = remember(inventory, reportStartMillis, reportEndMillis, reportAllDates) {
+        inventory.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.createdAt >= reportStartMillis && row.createdAt < reportEndMillis) }
+    }
+    val reportFinance = remember(finance, reportStartMillis, reportEndMillis, reportAllDates) {
+        finance.filter { row -> reportAllDates || (reportStartMillis != null && reportEndMillis != null && row.createdAt >= reportStartMillis && row.createdAt < reportEndMillis) }
+    }
     var materialName by remember { mutableStateOf("Caps") }
     var materialOpening by remember { mutableStateOf("0") }
     var materialReceived by remember { mutableStateOf("0") }
@@ -902,16 +908,16 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { MetricCard("Good bottles",totalGood.toString()) }
                         item { MetricCard("Damaged bottles",productions.sumOf{it.damaged}.toString()) }
                         item { MetricCard("Tracked production time",formatDuration(productions.sumOf{it.durationMinutes}*60)) }
-                        item { MetricCard("Production damage rate", "%.1f%%".format(insights.damageRatePercent)) }
-                        val recordedStockDamage=inventory.filter { it.kind.contains("damage",ignoreCase=true) && it.quantity<0 }.sumOf { -it.quantity }
-                        val dispatchOut=inventory.filter { it.kind.contains("dispatch",ignoreCase=true) && it.quantity<0 }.sumOf { -it.quantity }
-                        item { MetricCard("Finished stock written off as damaged", recordedStockDamage.toString()+" bottles") }
-                        item { MetricCard("Recorded dispatches", dispatchOut.toString()+" bottles") }
+                        item { MetricCard("All-time production damage rate", "%.1f%%".format(insights.damageRatePercent)) }
+                        val recordedStockDamage=reportInventory.filter { it.kind.contains("damage",ignoreCase=true) && it.quantity<0 }.sumOf { -it.quantity }
+                        val dispatchOut=reportInventory.filter { it.kind.contains("dispatch",ignoreCase=true) && it.quantity<0 }.sumOf { -it.quantity }
+                        item { MetricCard("Selected-period finished stock damage", recordedStockDamage.toString()+" bottles") }
+                        item { MetricCard("Selected-period dispatches", dispatchOut.toString()+" bottles") }
                         item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
                         item { MetricCard("Good bottles this week", insights.goodBottlesThisWeek.toString()) }
                         item { MetricCard("Good bottles this month", insights.goodBottlesThisMonth.toString()) }
-                        item { MetricCard("Income", "%.2f".format(finance.filter{it.kind=="Income"}.sumOf{it.amount})) }
-                        item { MetricCard("Expenses", "%.2f".format(finance.filter{it.kind=="Expense"}.sumOf{it.amount})) }
+                        item { MetricCard("Selected-period income", "%.2f".format(reportFinance.filter{it.kind=="Income"}.sumOf{it.amount})) }
+                        item { MetricCard("Selected-period expenses", "%.2f".format(reportFinance.filter{it.kind=="Expense"}.sumOf{it.amount})) }
                         item { MetricCard("Caps balance",materials.firstOrNull{it.name.equals("Caps",true)}?.let{(it.opening+it.received-it.used-it.damaged).toString()} ?: "Not set") }
                         item { MetricCard("Stickers balance",materials.firstOrNull{it.name.equals("Stickers",true)}?.let{(it.opening+it.received-it.used-it.damaged).toString()} ?: "Not set") }
                         item { Button(onClick={
