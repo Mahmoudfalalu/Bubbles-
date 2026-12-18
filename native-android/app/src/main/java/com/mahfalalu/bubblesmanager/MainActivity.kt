@@ -426,12 +426,6 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var inventoryKind by remember { mutableStateOf("Stock adjustment") }
     var inventoryDirection by remember { mutableStateOf("In") }
     var inventoryMemo by remember { mutableStateOf("") }
-    var materialHistorySearch by remember { mutableStateOf("") }
-    var materialHistoryDirection by remember { mutableStateOf("All") }
-    var materialHistoryPeriod by remember { mutableStateOf("All time") }
-    var stockLedgerSearch by remember { mutableStateOf("") }
-    var stockLedgerDirection by remember { mutableStateOf("All") }
-    var stockLedgerPeriod by remember { mutableStateOf("All time") }
     var inventoryQuantityUnit by remember { mutableStateOf("Bottles") }
     var inventoryPackSize by remember { mutableStateOf(12) }
     var runningSince by remember { mutableStateOf<Long?>(null) }
