@@ -525,6 +525,19 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                 }
                 when(tab) {
                     "Home" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!demoDataPresent && productions.isEmpty() && materials.isEmpty()) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F4F2))) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("See what Bubbles O² can do", color = Navy, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                        Text("Explore a ready-made example of production records, stock tracking, reports, tasks and business insights. Sample records are labelled and can be removed anytime.", color = Color.DarkGray, style = MaterialTheme.typography.bodySmall)
+                                        OutlinedButton(onClick = { tab = "Settings" }, modifier = Modifier.fillMaxWidth()) {
+                                            Icon(Icons.Default.PlayCircle, null); Spacer(Modifier.width(8.dp)); Text("Explore sample data")
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         item {
                             Text("${greetingForNow()}, $managerName 👋", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Navy)
                             Text("Here is your business overview.", style = MaterialTheme.typography.bodyMedium, color = Color.Gray)
