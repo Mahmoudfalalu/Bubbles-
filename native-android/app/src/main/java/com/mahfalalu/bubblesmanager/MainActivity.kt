@@ -92,9 +92,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val Navy = Color(0xFF10243A)
-private val Teal = Color(0xFF00A99D)
-private val Canvas = Color(0xFFF3F7F8)
+private val Navy = Color(0xFF123C46)
+private val Teal = Color(0xFF176B70)
+private val Orange = Color(0xFFFFA94D)
+private val Canvas = Color(0xFFF5F7F6)
 private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getDefault())
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,6 +121,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     val todos by dao.todos().collectAsState(initial = emptyList())
     val events by dao.events().collectAsState(initial = emptyList())
     var tab by remember { mutableStateOf("Home") }
+    var showMoreMenu by remember { mutableStateOf(false) }
     val materials by dao.materials().collectAsState(initial=emptyList())
     val finance by dao.finance().collectAsState(initial=emptyList())
     val staff by dao.staff().collectAsState(initial=emptyList())
@@ -161,26 +163,71 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     MaterialTheme(colorScheme = lightColorScheme(primary = Teal, secondary = Navy, background = Canvas, surface = Color.White)) {
         Scaffold(containerColor = Canvas, bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                listOf("Home", "Production", "To-do", "Events", "Stock", "Finance", "Team", "Reports").forEach { label ->
-                    NavigationBarItem(selected = tab == label, onClick = { tab = label }, icon = {
-                        Icon(when(label) { "Home" -> Icons.Default.Home; "Production" -> Icons.Default.Factory; "To-do" -> Icons.Default.CheckCircle; "Events" -> Icons.Default.Event; "Stock" -> Icons.Default.Inventory; "Finance" -> Icons.Default.Payments; "Team" -> Icons.Default.Groups; else -> Icons.Default.Assessment }, null)
-                    }, label = { Text(label) })
+                val primaryDestinations = listOf(
+                    Triple("Home", Icons.Default.Home, "Home"),
+                    Triple("Production", Icons.Default.Factory, "Production"),
+                    Triple("Calendar", Icons.Default.CalendarMonth, "Events"),
+                    Triple("Analytics", Icons.Default.Insights, "Reports")
+                )
+                primaryDestinations.forEach { (label, icon, destination) ->
+                    NavigationBarItem(
+                        selected = tab == destination,
+                        onClick = { tab = destination },
+                        icon = { Icon(icon, contentDescription = label) },
+                        label = { Text(label, maxLines = 1) }
+                    )
                 }
+                NavigationBarItem(
+                    selected = showMoreMenu || tab in listOf("Stock", "To-do", "Finance", "Team"),
+                    onClick = { showMoreMenu = true },
+                    icon = { Icon(Icons.Default.GridView, contentDescription = "More") },
+                    label = { Text("More") }
+                )
             }
         }) { padding ->
+            if (showMoreMenu) {
+                AlertDialog(
+                    onDismissRequest = { showMoreMenu = false },
+                    title = { Text("Business categories") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(
+                                "To-do" to Icons.Default.CheckCircle,
+                                "Stock" to Icons.Default.Inventory,
+                                "Team" to Icons.Default.Groups,
+                                "Finance" to Icons.Default.Payments
+                            ).forEach { (label, icon) ->
+                                TextButton(
+                                    onClick = { tab = label; showMoreMenu = false },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(icon, contentDescription = null)
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(label)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { tab = "Reports"; showMoreMenu = false }) {
+                            Text("Open reports")
+                        }
+                    }
+                )
+            }
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Row(Modifier.fillMaxWidth().background(Navy).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("BUBBLES O²", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
                         Text("Production • Stock • Daily rhythm", color = Color(0xFFB9D8DA), style = MaterialTheme.typography.labelMedium)
                     }
-                    Surface(shape = RoundedCornerShape(50), color = Teal.copy(alpha = .18f)) { Text("OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color.White, style = MaterialTheme.typography.labelSmall) }
+                    Surface(shape = RoundedCornerShape(50), color = Orange.copy(alpha = .20f)) { Text("OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color.White, style = MaterialTheme.typography.labelSmall) }
                 }
                 when(tab) {
                     "Home" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item {
                             Surface(shape = RoundedCornerShape(24.dp), color = Navy, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.background(Brush.linearGradient(listOf(Navy, Color(0xFF176B70)))).padding(20.dp)) {
+                                Column(Modifier.background(Brush.linearGradient(listOf(Navy, Teal))).padding(20.dp)) {
                                     Text("Today's production overview", color = Color.White.copy(.8f))
                                     Text(totalGood.toString(), color = Color.White, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
                                     Text("good bottles recorded", color = Color.White.copy(.8f))
@@ -203,7 +250,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             Card(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(22.dp)) {
                                 Column(Modifier.padding(18.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Timer, null, tint = Teal)
+                                        Icon(Icons.Default.Timer, null, tint = Orange)
                                         Spacer(Modifier.width(8.dp))
                                         Text(if (runningSince == null) "Production timer is ready" else "Production in progress", fontWeight = FontWeight.Bold)
                                     }
