@@ -565,16 +565,72 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                             }
                         }
                         item {
-                            Surface(shape = RoundedCornerShape(24.dp), color = Navy, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.background(Brush.linearGradient(listOf(Navy, Teal))).padding(20.dp)) {
-                                    Text("Today's production overview", color = Color.White.copy(.8f))
-                                    Text(totalGood.toString(), color = Color.White, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
-                                    Text("good bottles recorded", color = Color.White.copy(.8f))
-                                    Spacer(Modifier.height(14.dp))
+                            val targetValue = dailyTarget.toIntOrNull()?.coerceAtLeast(0) ?: 0
+                            val targetProgress = if (targetValue > 0) (insights.goodBottlesToday.toFloat() / targetValue).coerceIn(0f, 1f) else 0f
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = BubblesDesign.navy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    Modifier.background(Brush.linearGradient(listOf(BubblesDesign.navy, BubblesDesign.teal, Color(0xFF25858A))))
+                                        .padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("TODAY'S PRODUCTION", color = Color.White.copy(alpha = .72f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Text(totalGood.toString(), color = Color.White, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+                                            Text("good bottles recorded • all production logs", color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Surface(shape = RoundedCornerShape(18.dp), color = Color.White.copy(alpha = .13f)) {
+                                            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Icon(Icons.Default.Factory, contentDescription = null, tint = BubblesDesign.orange)
+                                                Text(if (runningSince != null) "RUNNING" else "READY", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Daily target", color = Color.White.copy(alpha = .86f), style = MaterialTheme.typography.labelMedium)
+                                            Text(if (targetValue > 0) "${insights.goodBottlesToday} / $targetValue" else "Not set", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            progress = { targetProgress },
+                                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                                            color = BubblesDesign.orange,
+                                            trackColor = Color.White.copy(alpha = .20f)
+                                        )
+                                        Text(
+                                            if (targetValue > 0) "${(targetProgress * 100).toInt()}% of today's target" else "Set a daily target in Production settings to track progress.",
+                                            color = Color.White.copy(alpha = .72f),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Metric("Production logs", productions.size.toString())
                                         Metric("Tasks left", todos.count { !it.done }.toString())
                                         Metric("Events", events.size.toString())
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { tab = "Production" },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = BubblesDesign.orange, contentColor = BubblesDesign.ink)
+                                        ) {
+                                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Production")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { tab = "Reports" },
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                                        ) {
+                                            Icon(Icons.Default.Insights, contentDescription = null)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Insights")
+                                        }
                                     }
                                 }
                             }
