@@ -4,7 +4,10 @@ Native Kotlin + Jetpack Compose rebuild. Offline-first Room database; no Metro s
 
 ## Available in the current native UI
 - Production sessions with start/stop timer and duration saved to production logs
-- Manual production records with 35cl, 50cl, 75cl, 1L and Other sizes
+- Manager-configurable bottle sizes, starting with 35cl and supporting custom sizes
+- Configurable pack quantities (12, 24 and custom) with pack-to-bottle calculations
+- Manager-configurable daily good-bottle target with target-progress insights
+- Production records can combine full packs and loose bottles
 - Damaged-bottle validation and recent production history
 - Local to-do list with completion and deletion
 - Save business events locally and open the Android Calendar event editor
@@ -32,10 +35,13 @@ These utilities are not presented as finished user-facing features until the cor
 - Implement validated backup **and restore** with a consistent SQLite snapshot, integrity check and schema/version metadata
 - Add editing/deletion and audit-safe correction flows for production, finance, stock and event records
 - Implement per-bottle-size stock reconciliation; prevent negative balances and duplicate dispatch/sales counting
-- Add configurable bottle sizes and bottles-per-pack
+- Add persisted production configuration migration and export/import of manager settings
 - Add date filters, period comparisons, expense categories and downloadable full business reports
 - Add Room migrations and automated database, calculation, export and UI tests
 - Test on physical Android devices and API levels 23–35
+
+## Current configuration controls
+Bottle-size options, pack quantities and the daily target are currently stored in Android app preferences on the device. They are separate from Room production records; include a settings export in the planned backup/export workflow before device migration.
 
 ## Data safety
 Room is configured without destructive migration fallback. This intentionally prefers a visible migration error over silently deleting business records. Any future database schema change must ship with a tested migration.
