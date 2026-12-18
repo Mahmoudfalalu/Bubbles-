@@ -1441,18 +1441,12 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         item { MetricCard("Caps balance",materials.firstOrNull{it.name.equals("Caps",true)}?.let{(it.opening+it.received-it.used-it.damaged).toString()} ?: "Not set") }
                         item { MetricCard("Stickers balance",materials.firstOrNull{it.name.equals("Stickers",true)}?.let{(it.opening+it.received-it.used-it.damaged).toString()} ?: "Not set") }
                         item { Button(onClick={
-                            val lines=reportProductions.joinToString("
-") { "${dateFmt.format(Date(it.date))}, ${it.size}, ${it.bottles}, damaged ${it.damaged}, ${it.durationMinutes} min" }
-                            val send=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report").putExtra(Intent.EXTRA_TEXT,"BUBBLES O² MANAGER
-Production report
-
-$lines
-
-Manager notes: ${reportNotes.size}
-${reportNotes.joinToString("
-") { it.title + ": " + it.body }}
-
-Developer: Mahmoud Falalu")
+                            val lines = reportProductions.joinToString("\\n") { "${dateFmt.format(Date(it.date))}, ${it.size}, ${it.bottles}, damaged ${it.damaged}, ${it.durationMinutes} min" }
+                            val noteLines = reportNotes.joinToString("\\n") { it.title + ": " + it.body }
+                            val reportText = "BUBBLES O² MANAGER\\nProduction report\\n\\n$lines\\n\\nManager notes: ${reportNotes.size}\\n$noteLines\\n\\nDeveloper: Mahmoud Falalu"
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_SUBJECT, "Bubbles O² Production Report")
+                                .putExtra(Intent.EXTRA_TEXT, reportText)
                             context.startActivity(Intent.createChooser(send,"Share report"))
                         },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.Share,null); Text("Share production summary") } }
                         item { OutlinedButton(onClick={ csvExportLauncher.launch("bubbles-production-report-" + System.currentTimeMillis() + ".csv") },modifier=Modifier.fillMaxWidth()) { Icon(Icons.Default.TableChart,null); Spacer(Modifier.width(8.dp)); Text("Export production CSV") } }
