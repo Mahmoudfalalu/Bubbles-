@@ -724,7 +724,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                                         val bottles = if (daysAgo == 0) 5000 else 4200 + ((daysAgo * 137) % 800)
                                                         val damagedCount = if (daysAgo == 0) 230 else 42 + ((daysAgo * 7) % 16)
                                                         val producedAt = day.timeInMillis
-                                                        productionRows.add(Production(date = producedAt, size = "35cl", bottles = bottles, damaged = damagedCount, durationMinutes = 170 + (daysAgo % 4) * 12, note = "DEMO • Sample production history"))
+                                                        productionRows.add(Production(date = producedAt, size = "35cl", bottles = bottles, damaged = damagedCount, durationMinutes = (170 + (daysAgo % 4) * 12).toLong(), note = "DEMO • Sample production history"))
                                                         inventoryRows.add(InventoryEntry(bottleSize = "35cl", quantity = bottles - damagedCount, kind = "Production completed", memo = "DEMO • Finished goods from sample production", createdAt = producedAt))
                                                         movementRows.add(MaterialMovement(materialName = "DEMO • Caps", quantityDelta = -bottles, movementType = "Production consumption", note = "DEMO • Sample production usage", createdAt = producedAt))
                                                         movementRows.add(MaterialMovement(materialName = "DEMO • Labels", quantityDelta = -bottles, movementType = "Production consumption", note = "DEMO • Sample production usage", createdAt = producedAt))
