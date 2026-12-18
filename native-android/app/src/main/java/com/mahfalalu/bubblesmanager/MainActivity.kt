@@ -206,7 +206,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     }
     val pdfExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         if (uri != null) scope.launch {
-            runCatching { AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes) }
+            runCatching { AdvancedTools.exportProductionPdf(context, uri, reportProductions, reportNotes, reportInventory, reportFinance, materials, if (reportAllDates) "All records" else "$reportStartDate to $reportEndDate", inventory) }
                 .onSuccess { android.widget.Toast.makeText(context, "PDF report saved", android.widget.Toast.LENGTH_SHORT).show() }
                 .onFailure { android.widget.Toast.makeText(context, "Export failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
         }
@@ -932,7 +932,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 android.widget.Toast.makeText(context,"Enter a valid date range first",android.widget.Toast.LENGTH_SHORT).show()
                             } else scope.launch {
                                 runCatching {
-                                    val file=AdvancedTools.createProductionPdfFile(context,reportProductions,reportNotes)
+                                    val file=AdvancedTools.createProductionPdfFile(context,reportProductions,reportNotes,reportInventory,reportFinance,materials,if(reportAllDates) "All records" else "$reportStartDate to $reportEndDate",inventory)
                                     val contentUri=androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",file)
                                     val send=Intent(Intent.ACTION_SEND).setType("application/pdf")
                                         .putExtra(Intent.EXTRA_SUBJECT,"Bubbles O² Production Report")
