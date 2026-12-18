@@ -242,9 +242,22 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                         }
                         item { Text("Production insights", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
                         item { MetricCard("Good bottles today", insights.goodBottlesToday.toString()) }
-                        item { MetricCard("Damage rate", "%.1f%%".format(insights.damageRatePercent)) }
+                        item { MetricCard("Overall damage rate", "%.1f%%".format(insights.damageRatePercent)) }
                         item { MetricCard("Good bottles per hour", insights.bottlesPerHour?.let { "%.1f".format(it) } ?: "Not enough timing data") }
                         item { MetricCard("Good bottles this week", insights.goodBottlesThisWeek.toString()) }
+                        item { Text("Manager decision signals", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+                        items(productionDecisionPrompts(insights)) { message ->
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF2E2))
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Lightbulb, contentDescription = null, tint = Color(0xFFB96B16))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(message, style = MaterialTheme.typography.bodyMedium, color = Navy)
+                                }
+                            }
+                        }
                         item { Text("Your workday", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
                         item {
                             Card(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(22.dp)) {
