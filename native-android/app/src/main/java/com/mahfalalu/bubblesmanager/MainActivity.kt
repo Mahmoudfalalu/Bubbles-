@@ -162,6 +162,13 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
     var editProductionNote by remember { mutableStateOf("") }
     val productions by dao.production().collectAsState(initial = emptyList())
     val deletedProductions by dao.deletedProduction().collectAsState(initial = emptyList())
+    val fullBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { AdvancedTools.exportFullBackup(context, uri) }
+                .onSuccess { android.widget.Toast.makeText(context, "Full backup saved", android.widget.Toast.LENGTH_LONG).show() }
+                .onFailure { android.widget.Toast.makeText(context, "Backup failed: " + it.message, android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val csvExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
             runCatching { AdvancedTools.exportProductionCsv(context, uri, productions) }
@@ -509,6 +516,14 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 configPrefs.edit().putInt("daily_target", target).apply()
                                 android.widget.Toast.makeText(context, "Production settings saved", android.widget.Toast.LENGTH_SHORT).show()
                             }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("Save production settings") }
+                        }
+                        item {
+                            Divider()
+                            Text("Data backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Create a portable ZIP containing business records, app settings and note photo attachments. The archive is not encrypted; keep it private.", color=Color.Gray)
+                            OutlinedButton(onClick={fullBackupLauncher.launch("bubbles-o2-backup-" + System.currentTimeMillis() + ".zip")},modifier=Modifier.fillMaxWidth()) {
+                                Icon(Icons.Default.Backup,null); Spacer(Modifier.width(8.dp)); Text("Export full backup")
+                            }
                         }
                         item {
                             Divider()
