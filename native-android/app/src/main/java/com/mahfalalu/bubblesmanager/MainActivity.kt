@@ -747,7 +747,7 @@ private val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy • HH:mm", Locale.getD
                                 materialReceived="0";materialUsed="0";materialDamaged="0";materialMovementNote=""
                             }
                         },modifier=Modifier.fillMaxWidth()) { Text("Save material balance") } }
-                        items(materials) { m -> MetricCard(m.name,(m.opening+m.received-m.used).toString()+" remaining") }
+                        items(materials) { m -> MetricCard(m.name,(m.opening+m.received-m.used-m.damaged).toString()+" "+m.unit+" remaining") }
                         item { Divider(); Text("Material movement history",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold) }
                         items(materialMovements) { movement ->
                             Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -865,7 +865,7 @@ private fun greetingForNow(): String = when (Calendar.getInstance().get(Calendar
     onValueChange: (String, String) -> Unit
 ) {
     materials.forEach { material ->
-        val balance = material.opening + material.received - material.used
+        val balance = material.opening + material.received - material.used - material.damaged
         NumberField("${material.name} used (available: $balance)", values[material.name] ?: "0") {
             onValueChange(material.name, it)
         }
