@@ -11,7 +11,10 @@ Native Kotlin + Jetpack Compose rebuild. Offline-first Room database; no Metro s
 - Damaged-bottle validation and recent production history
 - Local to-do list with completion and deletion
 - Save business events locally and open the Android Calendar event editor
-- Packaging materials ledger for caps/stickers (opening + received - used)
+- Packaging materials ledger for caps, stickers and custom materials (opening + received - used - damaged/wasted)
+- Record actual material quantities consumed for each production session or manual batch, with insufficient-stock checks
+- Link every production consumption movement to its production record; inspect consumed materials from production history
+- Save material stock, consumption movements, production records and finished-goods stock together in a Room transaction
 - Bottle stock movement ledger (opening, produced, dispatch, sale, adjustment categories)
 - Income and expense entries with a live net balance
 - Staff directory with active/inactive status
