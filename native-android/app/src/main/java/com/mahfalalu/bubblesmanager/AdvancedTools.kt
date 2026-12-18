@@ -122,6 +122,102 @@ object AdvancedTools {
         } ?: error("Unable to open the selected backup destination")
     }
 
+
+    /**
+     * Restores a previously exported full backup. The archive is staged and validated before
+     * the live database/preferences/attachments are touched. Only app-owned archive paths are accepted.
+     */
+    suspend fun restoreFullBackup(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
+        val root = java.io.File(context.cacheDir, "restore-" + System.currentTimeMillis())
+        val staged = java.io.File(root, "staged")
+        val rollback = java.io.File(root, "rollback")
+        staged.mkdirs(); rollback.mkdirs()
+        var totalBytes = 0L
+        var entries = 0
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                java.util.zip.ZipInputStream(input).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        entries++
+                        require(entries <= 500) { "Backup contains too many files" }
+                        val name = entry.name.replace('\\\\', '/')
+                        require(!name.startsWith("/") && !name.split('/').any { it == ".." || it.isBlank() }) { "Unsafe backup path" }
+                        val allowed = name == "BACKUP_INFO.txt" ||
+                            name == "database/bubbles_business.db" ||
+                            (name.startsWith("shared_prefs/") && name.endsWith(".xml") && name.count { it == '/' } == 1) ||
+                            name.startsWith("files/notes/")
+                        require(allowed) { "Unexpected file in backup: $name" }
+                        if (!entry.isDirectory) {
+                            val out = java.io.File(staged, name)
+                            out.parentFile?.mkdirs()
+                            out.outputStream().use { output ->
+                                val buffer = ByteArray(8192)
+                                while (true) {
+                                    val count = zip.read(buffer)
+                                    if (count < 0) break
+                                    totalBytes += count
+                                    require(totalBytes <= 512L * 1024L * 1024L) { "Backup is larger than 512 MB" }
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                        zip.closeEntry()
+                    }
+                }
+            } ?: error("Unable to read selected backup")
+            val info = java.io.File(staged, "BACKUP_INFO.txt")
+            val dbFile = java.io.File(staged, "database/bubbles_business.db")
+            require(info.isFile && dbFile.isFile) { "This is not a valid Bubbles O² full backup" }
+            val checkDb = android.database.sqlite.SQLiteDatabase.openDatabase(dbFile.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
+            try {
+                checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    require(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Backup database failed integrity check" }
+                }
+                checkDb.rawQuery("PRAGMA user_version", null).use { cursor ->
+                    require(cursor.moveToFirst() && cursor.getInt(0) in 2..5) { "Unsupported backup database version" }
+                }
+            } finally { checkDb.close() }
+
+            val liveDb = context.getDatabasePath("bubbles_business.db")
+            val livePrefs = java.io.File(context.applicationInfo.dataDir, "shared_prefs")
+            val liveNotes = java.io.File(context.filesDir, "notes")
+            val rollbackDb = java.io.File(rollback, "bubbles_business.db")
+            val rollbackPrefs = java.io.File(rollback, "shared_prefs")
+            val rollbackNotes = java.io.File(rollback, "notes")
+            BubblesDb.closeInstance()
+            if (liveDb.exists()) liveDb.copyTo(rollbackDb, overwrite = true)
+            livePrefs.copyRecursively(rollbackPrefs, overwrite = true)
+            liveNotes.copyRecursively(rollbackNotes, overwrite = true)
+            try {
+                liveDb.parentFile?.mkdirs()
+                dbFile.copyTo(liveDb, overwrite = true)
+                java.io.File(liveDb.absolutePath + "-wal").delete()
+                java.io.File(liveDb.absolutePath + "-shm").delete()
+                livePrefs.deleteRecursively()
+                livePrefs.mkdirs()
+                val prefsStage = java.io.File(staged, "shared_prefs")
+                prefsStage.listFiles()?.forEach { it.copyTo(java.io.File(livePrefs, it.name), overwrite = true) }
+                liveNotes.deleteRecursively()
+                val notesStage = java.io.File(staged, "files/notes")
+                if (notesStage.exists()) notesStage.copyRecursively(liveNotes, overwrite = true)
+                // Re-open Room now so migration/schema validation occurs before reporting success.
+                BubblesDb.get(context).openHelper.writableDatabase
+            } catch (failure: Throwable) {
+                liveDb.delete()
+                if (rollbackDb.exists()) rollbackDb.copyTo(liveDb, overwrite = true)
+                livePrefs.deleteRecursively()
+                if (rollbackPrefs.exists()) rollbackPrefs.copyRecursively(livePrefs, overwrite = true)
+                liveNotes.deleteRecursively()
+                if (rollbackNotes.exists()) rollbackNotes.copyRecursively(liveNotes, overwrite = true)
+                BubblesDb.closeInstance()
+                throw failure
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     /** Copies the local Room database to a user-selected destination. Keep the app open only after copy completes. */
     suspend fun backupDatabase(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
         val db = context.getDatabasePath("bubbles_business.db")
