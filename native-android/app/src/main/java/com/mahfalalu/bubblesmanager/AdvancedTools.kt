@@ -92,9 +92,9 @@ object AdvancedTools {
                 rows.forEach { p ->
                     val values = listOf(
                         java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(p.date)),
-                        p.size, p.bottles.toString(), p.damaged.toString(),
+                        csvSafeText(p.size), p.bottles.toString(), p.damaged.toString(),
                         (p.bottles - p.damaged).coerceAtLeast(0).toString(),
-                        p.durationMinutes.toString(), p.note
+                        p.durationMinutes.toString(), csvSafeText(p.note)
                     )
                     out.write(values.joinToString(",") { csvEscape(it) })
                     out.newLine()
@@ -447,7 +447,13 @@ object AdvancedTools {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(uniqueName, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
-    private fun csvEscape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
+    private fun csvSafeText(value: String): String {
+    // Prevent spreadsheet applications from interpreting manager-entered text as a formula.
+    val firstMeaningful = value.trimStart().firstOrNull()
+    return if (firstMeaningful == '=' || firstMeaningful == '+' || firstMeaningful == '-' || firstMeaningful == '@') "'$value" else value
+}
+
+private fun csvEscape(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
 }
 
 class ReminderWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
